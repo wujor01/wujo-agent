@@ -1,6 +1,9 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "WujoAgent dùng camera để quét mã QR thêm máy chủ.",
-    "NSLocalNetworkUsageDescription": "WujoAgent kết nối tới máy tính của bạn trong mạng nội bộ hoặc Tailscale để điều khiển Claude Code."
+    "NSCameraUsageDescription": "WujoAgent dùng camera để quét mã QR thêm máy chủ và để chụp ảnh gửi kèm tin nhắn.",
+    "NSLocalNetworkUsageDescription": "WujoAgent kết nối tới máy tính của bạn trong mạng nội bộ hoặc Tailscale để điều khiển Claude Code.",
+    "NSPhotoLibraryUsageDescription": "WujoAgent cho bạn chọn ảnh để gửi kèm tin nhắn cho Claude.",
+    "NSMicrophoneUsageDescription": "WujoAgent chỉ dùng micro trong lúc bạn nói chuyện với Claude bằng giọng nói.",
+    "NSSpeechRecognitionUsageDescription": "WujoAgent đổi lời bạn nói thành chữ để gửi cho Claude."
   }
 }

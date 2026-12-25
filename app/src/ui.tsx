@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, TextInputProps, View,
+  ActivityIndicator, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View,
   useColorScheme,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,8 +22,30 @@ const dark: Theme = {
   accentText: '#1b1a18', danger: '#f2877f', ok: '#6fcf97', warn: '#e0b050', userBubble: '#34322d', code: '#2f2d29',
 };
 
+export type Look = 'system' | 'light' | 'dark';
+const LOOK_KEY = 'cs.look.v1';
+const LookContext = createContext<{ look: Look; setLook: (l: Look) => void }>({ look: 'system', setLook: () => {} });
+
+/** Giao diện sáng / tối do người dùng chọn; mặc định theo máy. */
+export function LookProvider({ children }: { children: React.ReactNode }) {
+  const [look, set] = useState<Look>('system');
+  useEffect(() => {
+    AsyncStorage.getItem(LOOK_KEY).then((v) => { if (v === 'light' || v === 'dark') set(v); }).catch(() => {});
+  }, []);
+  const setLook = (l: Look) => { set(l); AsyncStorage.setItem(LOOK_KEY, l).catch(() => {}); };
+  return <LookContext.Provider value={{ look, setLook }}>{children}</LookContext.Provider>;
+}
+
+export const useLook = () => useContext(LookContext);
+
+export function useIsDark(): boolean {
+  const system = useColorScheme() === 'dark';
+  const { look } = useLook();
+  return look === 'system' ? system : look === 'dark';
+}
+
 export function useTheme(): Theme {
-  return useColorScheme() === 'dark' ? dark : light;
+  return useIsDark() ? dark : light;
 }
 
 export const mono = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, Menlo, Consolas, monospace' });
@@ -184,7 +206,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   const t = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-      <Text style={{ color: t.sub, fontSize: 13 }}>{label}</Text>
+      {label ? <Text style={{ color: t.sub, fontSize: 13 }}>{label}</Text> : null}
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -222,12 +244,47 @@ export function ServerVersionNotice({ v }: { v: ServerVersion | null }) {
   );
 }
 
+/**
+ * Bảng nổi từ đáy màn hình: cài đặt, chọn model, danh sách file đã sửa, thao tác với một session.
+ *
+ * Cố ý KHÔNG dùng Modal của hệ điều hành mà là một lớp phủ nằm trong chính màn hình đó. iOS chỉ cho hiện một
+ * Modal tại một thời điểm: mở Modal thứ hai (xem diff của một file, popup xin quyền, hay chuyển từ bảng
+ * cài đặt sang bảng chọn model) trong lúc Modal đầu còn đó thì cái thứ hai không hiện ra nhưng vẫn chặn
+ * mọi thao tác, và app đơ. Lớp phủ thường thì không vướng giới hạn đó.
+ */
+export function Sheet({ title, onClose, children, action }: {
+  title: string; onClose: () => void; children: React.ReactNode; action?: React.ReactNode;
+}) {
+  const t = useTheme();
+  // Nút Back của Android đóng bảng trước, chứ không rời màn hình.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
+    return () => sub.remove();
+  }, [onClose]);
+  return (
+    <View style={s.overlay} accessibilityViewIsModal>
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={tr('Đóng', 'Close')} />
+      <View style={[s.sheet, { backgroundColor: t.bg, borderColor: t.border }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+          <Text style={{ color: t.text, fontSize: 17, fontWeight: '600', flex: 1 }}>{title}</Text>
+          {action}
+          <Button small kind="plain" label={tr('Đóng', 'Close')} onPress={onClose} />
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      </View>
+    </View>
+  );
+}
+
 export function Empty({ text }: { text: string }) {
   const t = useTheme();
   return <Text style={{ color: t.sub, textAlign: 'center', marginTop: 40, paddingHorizontal: 24, fontSize: 15 }}>{text}</Text>;
 }
 
 const s = StyleSheet.create({
+  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 50, elevation: 50 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
+  sheet: { maxHeight: '75%', borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, paddingBottom: 28 },
   header: {
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth, gap: 8, minHeight: 54,
