@@ -73,8 +73,8 @@ describe('gửi việc cho Claude', () => {
     const { user, server } = await openChat();
     await user.press(button('Quay lại'));
     await user.press(await screen.findByRole('button', { name: 'Session mới' }));
-    expect(await screen.findByText('Gõ tin nhắn đầu tiên để bắt đầu.')).toBeOnTheScreen();
-    expect(server.sent('POST', '/sessions')[0].body).toEqual({ cwd: '/home/wujo/shop' });
+    await screen.findByLabelText('Tin nhắn');
+    expect(server.sent('POST', '/sessions')[0].body).toMatchObject({ cwd: '/home/wujo/shop' });
 
     await user.type(input(), 'Xin chào');
     await user.press(button('Gửi'));

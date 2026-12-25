@@ -29,5 +29,8 @@ jest.mock('expo-notifications', () => ({
   addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
 
+// Khung xem trước dùng WebView. `virtual`: mock cả khi gói này chưa được cài.
+jest.mock('react-native-webview', () => ({ WebView: () => null }), { virtual: true });
+
 // Không bài kiểm thử nào được ra mạng thật: chưa bật máy chủ giả thì mọi địa chỉ đều không nối được.
 beforeEach(() => { new FakeNetwork().install(); });

@@ -1,4 +1,4 @@
-import { compareVersions, parseAddress, parseServerLink, serverVersion } from '../src/api';
+import { MIN_SERVER, compareVersions, parseAddress, parseServerLink, serverVersion } from '../src/api';
 
 test.each([
   ['100.64.0.10', { host: '100.64.0.10', port: 7433 }],
@@ -26,7 +26,7 @@ test.each([
 
 test('phiên bản server: so theo số, không theo chữ', () => {
   expect(compareVersions('1.0.10', '1.0.9')).toBeGreaterThan(0);
-  expect(serverVersion({ version: '1.0.5' }).tooOld).toBe(true);
+  expect(serverVersion({ version: '0.9.9' }).tooOld).toBe(true);
   expect(serverVersion({}).tooOld).toBe(true);
-  expect(serverVersion({ version: '1.0.9', latest: '1.0.10' })).toMatchObject({ tooOld: false, updatable: true });
+  expect(serverVersion({ version: MIN_SERVER, latest: '99.0.0' })).toMatchObject({ tooOld: false, updatable: true });
 });
