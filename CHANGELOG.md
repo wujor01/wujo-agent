@@ -11,6 +11,7 @@ Mọi thay đổi đáng kể của WujoAgent được ghi ở đây. Bản ti�
 - Câu trả lời hiển thị đủ định dạng: bảng, danh sách, trích dẫn, liên kết, khối mã có tô màu và nút sao chép.
 - **Xem trước** trang HTML, ảnh SVG và tài liệu Markdown mà Claude viết, ngay trong app.
 - **Sao chép**, **Đọc to**, **Chia sẻ** từng câu trả lời; chia sẻ cả cuộc trò chuyện từ phần cài đặt.
+- **Nói chuyện bằng giọng nói**: bấm **Nói** khi ô nhập trống. App nghe bạn nói, gửi cho Claude, đọc to câu trả lời rồi nghe tiếp; bấm vòng tròn để ngắt lời. Tiếng Việt và tiếng Anh, dùng bộ nhận giọng nói và giọng đọc của điện thoại. Không chạy trong Expo Go, và bản web chỉ chạy qua HTTPS hoặc localhost.
 - **Chat gần đây**: mọi cuộc trò chuyện ở mọi thư mục, tìm theo tên và nội dung, gõ không dấu cũng ra. Nội dung chỉ tìm được trong các session đã mở qua app.
 - Đổi tên và ghim cuộc trò chuyện: nút ⋯ hoặc nhấn giữ.
 - Chọn mức suy nghĩ của Claude trong bảng chọn model.

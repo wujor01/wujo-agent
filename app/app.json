@@ -32,9 +32,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.CAMERA"
-      ],
-      "blockedPermissions": [
+        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"
       ],
       "intentFilters": [
@@ -88,7 +86,14 @@
         {
           "photosPermission": "WujoAgent lets you attach photos to a message for Claude.",
           "cameraPermission": "WujoAgent uses the camera to scan the QR code that adds a computer and to take photos you attach to a message.",
-          "microphonePermission": false
+          "microphonePermission": "WujoAgent uses the microphone only while you talk to Claude in voice mode."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "WujoAgent uses the microphone only while you talk to Claude in voice mode.",
+          "speechRecognitionPermission": "WujoAgent turns what you say in voice mode into text to send to Claude."
         }
       ],
       "expo-localization",

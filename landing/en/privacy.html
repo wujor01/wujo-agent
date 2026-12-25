@@ -32,7 +32,7 @@
     <p>This data stays in the app's storage on your phone. Uninstalling the app deletes it.</p>
 
     <h2>Data the app sends</h2>
-    <p>Apart from optional push notifications, the app sends data only to the computers you added, at the address you typed or scanned. That includes the messages you type, your permission decisions, and requests to list folders, sessions and git state. We operate no server that receives this data.</p>
+    <p>Apart from optional push notifications and the speech recognition described below, the app sends data only to the computers you added, at the address you typed or scanned. That includes the messages you type or speak, the photos and files you attach, your permission decisions, and requests to list folders, sessions and git state. We operate no server that receives this data.</p>
     <p>The WujoAgent software on your computer passes your messages to the Claude Code installation on that machine. How Claude Code handles data is governed by the Anthropic terms and policies you accepted when you started using Claude Code.</p>
 
     <h2>Push notifications (optional)</h2>
@@ -48,6 +48,7 @@
     <ul>
       <li><strong>Camera:</strong> used to scan a QR code when you add a computer (images from scanning are not stored or sent) and to take a photo when you choose to attach one to a message.</li>
       <li><strong>Attached photos and files:</strong> only the photos and files you pick are sent, straight to your own computer. They are stored there for Claude Code to read, and that copy is deleted when you remove the conversation from the app; Claude Code's own history on the computer keeps what it has read.</li>
+      <li><strong>Microphone and speech recognition:</strong> used only while the Voice screen is open. Your speech is turned into text by the phone's speech recognition service; depending on the device and language, audio may be sent to Apple or Google and processed under their policies. The app does not store audio and sends only the text to your computer.</li>
       <li><strong>Local network:</strong> to reach a computer on the same Wi-Fi network or on Tailscale.</li>
       <li><strong>Notifications:</strong> only if you turn push notifications on.</li>
     </ul>

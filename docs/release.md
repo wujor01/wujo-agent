@@ -197,6 +197,8 @@ Từ khi có thông báo đẩy, **bạn cần tự cân nhắc mục Device ID*
 - **Data Not Collected**, nếu bạn coi mã thông báo chỉ là phương tiện kỹ thuật để chuyển thông báo theo yêu cầu của người dùng, không gắn với danh tính và không dùng cho mục đích nào khác.
 - **Identifiers → Device ID**, mục đích App Functionality, không dùng để theo dõi, không gắn với danh tính. Đây là cách khai báo thận trọng hơn.
 
+Từ bản 1.1.0 app có màn hình Nói chuyện, dùng nhận giọng nói của iOS / Android; âm thanh có thể được Apple hoặc Google xử lý. App không lưu âm thanh. Cân nhắc mục **Audio Data** khi khai báo.
+
 ### Thông báo đẩy
 
 - iOS: lần build tương tác đầu tiên sau khi thêm thông báo, EAS hỏi có tạo khoá đẩy của Apple (APNs key) không; chọn có.

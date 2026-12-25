@@ -11,6 +11,7 @@ Every notable change to WujoAgent is recorded here. Vietnamese version: `CHANGEL
 - Answers show full formatting: tables, lists, quotes, links, and highlighted code blocks with a copy button.
 - **Preview** HTML pages, SVG images and Markdown documents that Claude writes, inside the app.
 - **Copy**, **Read aloud** and **Share** any answer; share the whole conversation from the settings.
+- **Voice conversation**: tap **Talk** while the input is empty. The app listens, sends what you said to Claude, reads the answer aloud and listens again; tap the circle to interrupt. Vietnamese and English, using the phone's own speech recognition and voices. Not available in Expo Go, and on the web only over HTTPS or localhost.
 - **Recent chats**: every conversation in every folder, searchable by name and content, with or without accents. Content search covers only sessions opened through the app.
 - Rename and pin conversations: the ⋯ button or a long press.
 - Choose Claude's thinking effort in the model picker.

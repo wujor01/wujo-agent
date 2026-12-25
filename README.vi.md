@@ -133,6 +133,7 @@ Trong app: **Thêm máy chủ** (quét QR, hoặc nhập IP, cổng, token) → 
 - Gửi tin trong lúc Claude đang làm việc: tin vào thẳng lượt đang chạy và Claude đọc nó ở bước kế tiếp, không phải chờ hết lượt.
 - Bấm **+** để gửi kèm ảnh hoặc file (tối đa 10 file, tổng 25 MB). File được lưu trong thư mục dữ liệu trên máy tính để Claude đọc.
 - Dưới mỗi tin có: **Sửa** rồi gửi lại, **Sao chép**, **Đọc to**, **Chia sẻ**, **Tạo lại**. Sửa tin thì cuộc trò chuyện chạy lại từ tin đó và bản cũ vẫn giữ (nút Trước / Sau ở trên); file Claude đã sửa không được hoàn lại.
+- Bấm **Nói** (hiện khi ô nhập trống) để nói chuyện bằng giọng nói: app nghe, gửi, đọc to câu trả lời rồi nghe tiếp. Lời nói được đổi thành chữ bằng dịch vụ có sẵn của điện thoại, có thể xử lý âm thanh ở máy chủ của Apple hoặc Google. Không chạy trong Expo Go; bản web cần HTTPS hoặc localhost.
 - HTML, SVG và Markdown mà Claude viết có nút **Xem trước**. Trang chạy tách biệt với app, nhưng vẫn tải được nội dung từ internet.
 - **Chat gần đây và tìm kiếm**, phía trên danh sách workspace, gồm mọi thư mục trên máy chủ.
 - Bấm **⋯** (hoặc nhấn giữ) một session để đổi tên, ghim hoặc gỡ khỏi app; lịch sử của Claude trên máy chủ không bị xoá.

@@ -16,6 +16,7 @@ import { conversationMarkdown, copyText, shareText, speak, stopSpeaking } from '
 import { Draft, DraftRow, MAX_FILES, MAX_TOTAL, SentAttachments, pickFiles, pickImages, takePhoto, tooLarge } from '../attach';
 import { Markdown, PreviewSource, plainText, previewKind } from '../Markdown';
 import { Preview } from '../Preview';
+import { Voice, voiceSupported } from '../Voice';
 import { DiffSheet, SessionChange, sessionChanges } from '../Diff';
 import { locale, tr } from '../i18n';
 
@@ -334,6 +335,9 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
   const [error, setError] = useState('');
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [editing, setEditing] = useState<{ seq: number; uuid?: string; hasFiles: boolean } | null>(null);
+  const [voice, setVoice] = useState(false); // đang nói chuyện bằng giọng nói
+  const canTalk = useMemo(voiceSupported, []);
+  const closeVoice = useCallback(() => setVoice(false), []);
   const [preview, setPreview] = useState<PreviewSource | null>(null);
   const [speaking, setSpeaking] = useState<string | null>(null); // key của tin đang được đọc to
   const [away, setAway] = useState(false); // đang đọc phía trên, cách đáy khá xa
@@ -817,9 +821,15 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
             style={[s.input, { color: t.text, borderColor: t.border, backgroundColor: t.card }]}
           />
           {busy ? <Button kind="danger" label={tr('Dừng', 'Stop')} onPress={() => api.interrupt(session.id).catch((e) => setError(e.message))} /> : null}
-          {!busy || text.trim() || drafts.length ? <Button label={tr('Gửi', 'Send')} onPress={send} busy={sending} disabled={(!text.trim() && !drafts.length && !editing?.hasFiles) || (!!editing && busy)} /> : null}
+          {canTalk && !busy && !text.trim() && !drafts.length && !editing ? (
+            <Button label={tr('Nói', 'Talk')} onPress={() => { Keyboard.dismiss(); stopSpeaking(); setSpeaking(null); setVoice(true); }} />
+          ) : !busy || text.trim() || drafts.length ? <Button label={tr('Gửi', 'Send')} onPress={send} busy={sending} disabled={(!text.trim() && !drafts.length && !editing?.hasFiles) || (!!editing && busy)} /> : null}
         </View>
       </View>
+      {voice ? (
+        <Voice events={events} busy={busy} waiting={!!pending} onClose={closeVoice}
+          onSend={async (said) => { atBottom.current = true; setSession((await api.send(session.id, said)).session); }} />
+      ) : null}
       {preview ? <Preview source={preview} onClose={() => setPreview(null)} /> : null}
       {sheet === 'attach' ? (
         <Sheet title={tr('Gửi kèm', 'Attach')} onClose={closeSheet}>

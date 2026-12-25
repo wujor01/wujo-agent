@@ -133,6 +133,7 @@ In the app: **Add server** (scan the QR code, or enter IP, port and token) → *
 - Send a message while Claude is working: it goes straight into the running turn and Claude reads it at its next step, without waiting for the turn to end.
 - Tap **+** to attach photos or files (up to 10, 25 MB in total). They are stored in the data folder on your computer for Claude to read.
 - Under each message: **Edit** and resend, **Copy**, **Read aloud**, **Share**, **Regenerate**. Editing restarts the conversation from that message and keeps the old version (Previous / Next at the top); files Claude already changed are not restored.
+- Tap **Talk** (shown while the input is empty) for a voice conversation: the app listens, sends, reads the answer aloud and listens again. Speech is turned into text by the phone's own service, which may process audio at Apple or Google. Not available in Expo Go; on the web it needs HTTPS or localhost.
 - HTML, SVG and Markdown that Claude writes can be opened with **Preview**. The page runs isolated from the app, but it can load things from the internet.
 - **Recent chats and search**, above the workspace list, covers every folder on the server.
 - Tap **⋯** (or long-press) on a session to rename, pin or remove it from the app; Claude's history on the server is not deleted.
