@@ -217,6 +217,13 @@ cd server
 npm test
 ```
 
+The phone app (runs the real screens against a fake server):
+
+```bash
+cd app
+npm test
+```
+
 Real runs against Claude (they use a few tokens):
 
 ```bash

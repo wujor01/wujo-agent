@@ -217,6 +217,13 @@ cd server
 npm test
 ```
 
+App điện thoại (chạy các màn hình thật với một máy chủ giả):
+
+```bash
+cd app
+npm test
+```
+
 Chạy thật với Claude (tốn một ít token):
 
 ```bash

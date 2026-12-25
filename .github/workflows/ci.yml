@@ -1,4 +1,4 @@
-# Kiểm tra mỗi lần đẩy lên main và mỗi pull request: test server (Linux và Windows), typecheck app,
+# Kiểm tra mỗi lần đẩy lên main và mỗi pull request: test server (Linux và Windows), typecheck và test app,
 # kiểm tra cấu hình Expo, dựng thử landing. Không cần secret nào.
 name: CI
 
@@ -47,6 +47,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
         working-directory: app
       - run: npm run typecheck
+        working-directory: app
+      - run: npm test
         working-directory: app
       - run: npx expo-doctor
         working-directory: app

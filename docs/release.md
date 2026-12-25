@@ -119,7 +119,7 @@ Workflow **Release** chạy test, build bản web, đóng gói `wujoagent.tgz`, 
 
 | Workflow | Khi nào chạy | Làm gì | Secret |
 |---|---|---|---|
-| `ci.yml` | mỗi lần đẩy lên `main`, mỗi pull request | test server trên Linux và Windows, typecheck app, `expo-doctor`, build bản web, đóng gói thử, dựng thử landing | không |
+| `ci.yml` | mỗi lần đẩy lên `main`, mỗi pull request | test server trên Linux và Windows, typecheck và test app, `expo-doctor`, build bản web, đóng gói thử, dựng thử landing | không |
 | `deploy-landing.yml` | `main` đổi ở landing, deploy, changelog; hoặc chạy tay | deploy `agent.wujo.dev`, rồi kiểm tra ba trang trả 200 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` |
 | `release.yml` | đẩy tag `vX.Y.Z` | tạo GitHub Release kèm `wujoagent.tgz` | không |
 | `build-app.yml` | chạy tay | build APK hoặc iOS trên EAS, tuỳ chọn gửi App Store | `EXPO_TOKEN` |
