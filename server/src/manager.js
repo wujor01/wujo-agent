@@ -2,25 +2,24 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { normPath } from './history.js';
+import { readAttachments, saveAttachment, isStoredName } from './attachments.js';
 import { t } from './lang.js';
+import { HttpError } from './errors.js';
 
 // 'auto': một bộ phân loại duyệt hoặc từ chối từng thao tác, chỉ hỏi người dùng khi nó không tự quyết được.
 // Không có 'bypassPermissions': điều khiển từ xa mà bỏ hẳn kiểm tra quyền thì quá rủi ro.
 export const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
 
-export class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+export { HttpError };
 
 /**
  * Quản lý trạng thái các session: lượt chat đang chạy, yêu cầu quyền đang chờ,
  * và các client đang long-poll.
  *
  * `runner` là hàm chạy một lượt:
- *   runner({ text, cwd, resume, mode, signal, onEvent, askPermission }) -> Promise<void>
+ *   runner({ text, attachments, uuid, cwd, resume, mode, model, effort, signal, onEvent, askPermission, onInject }) -> Promise<void>
  */
 export class Manager {
   constructor({ store, runner, history, notify }) {
@@ -114,8 +113,9 @@ export class Manager {
       if (!stats.has(k)) stats.set(k, { ids: new Set(), updatedAt: 0, active: 0 });
       return stats.get(k);
     };
+    const old = this.#oldVersions();
     for (const s of await this.history.list()) {
-      if (!s.cwd) continue;
+      if (!s.cwd || old.has(s.claudeSessionId)) continue;
       const st = stat(s.cwd);
       st.ids.add(s.claudeSessionId);
       st.updatedAt = Math.max(st.updatedAt, s.updatedAt || 0);
@@ -152,32 +152,59 @@ export class Manager {
     dir = path.resolve(dir.trim());
     const key = normPath(dir);
     const mine = [...this.sessions.values()].filter((m) => normPath(m.cwd) === key);
+    const known = (await this.history.list(dir)).filter((s) => !s.cwd || normPath(s.cwd) === key);
+    return { path: dir, sessions: this.#merge(mine, known, dir) };
+  }
+
+  /** Session gần đây ở mọi thư mục. `q`: tìm trong tiêu đề, tên thư mục, và nội dung các session đã mở qua app. */
+  async recent(q = '') {
+    const all = this.#merge([...this.sessions.values()], (await this.history.list()).filter((s) => s.cwd), null);
+    const want = fold(q.trim().slice(0, 200));
+    if (!want) return { sessions: all.slice(0, 100) };
+    const out = [];
+    for (const s of all) {
+      if (out.length >= 50) break;
+      if (fold(s.title).includes(want) || fold(path.basename(s.cwd)).includes(want)) { out.push(s); continue; }
+      if (!s.id) continue;
+      const events = this.live.get(s.id)?.events || this.store.loadEvents(s.id);
+      const hit = events.find((e) => (e.type === 'user' || e.type === 'assistant') && fold(e.text || '').includes(want));
+      if (hit) out.push({ ...s, snippet: snippet(hit.text, want) });
+    }
+    return { sessions: out };
+  }
+
+  /** Các nhánh cũ của session đã sửa tin: vẫn còn trên máy, nhưng xem qua nút đổi phiên bản chứ không liệt kê riêng. */
+  #oldVersions() {
+    const out = new Set();
+    for (const m of this.sessions.values()) for (const v of m.versions || []) if (v !== m.claudeSessionId) out.add(v);
+    return out;
+  }
+
+  /** Gộp session Claude có sẵn với session của hệ thống này; ghim lên đầu, rồi mới nhất trước. */
+  #merge(mine, known, dir) {
+    const old = this.#oldVersions();
     const byClaude = new Map(mine.filter((m) => m.claudeSessionId).map((m) => [m.claudeSessionId, m]));
     const merged = new Set();
     const out = [];
-    for (const s of await this.history.list(dir)) {
-      if (s.cwd && normPath(s.cwd) !== key) continue;
+    const row = (m, s) => ({
+      id: m ? m.id : null,
+      claudeSessionId: s ? s.claudeSessionId : m.claudeSessionId,
+      title: (m && m.title) || (s && s.title) || '',
+      cwd: (m && m.cwd) || s?.cwd || dir,
+      updatedAt: Math.max(s?.updatedAt || 0, m ? m.updatedAt : 0),
+      status: m ? m.status : 'idle',
+      mode: m ? m.mode : 'default',
+      pinned: Boolean(m?.pinned),
+      gitBranch: s?.gitBranch || null,
+    });
+    for (const s of known) {
+      if (old.has(s.claudeSessionId)) continue;
       const m = byClaude.get(s.claudeSessionId);
       if (m) merged.add(m.id);
-      out.push({
-        id: m ? m.id : null,
-        claudeSessionId: s.claudeSessionId,
-        title: (m && m.title) || s.title,
-        updatedAt: Math.max(s.updatedAt || 0, m ? m.updatedAt : 0),
-        status: m ? m.status : 'idle',
-        mode: m ? m.mode : 'default',
-        gitBranch: s.gitBranch,
-      });
+      out.push(row(m, s));
     }
-    for (const m of mine) {
-      if (merged.has(m.id)) continue;
-      out.push({
-        id: m.id, claudeSessionId: m.claudeSessionId, title: m.title, updatedAt: m.updatedAt,
-        status: m.status, mode: m.mode, gitBranch: null,
-      });
-    }
-    out.sort((a, b) => b.updatedAt - a.updatedAt);
-    return { path: dir, sessions: out };
+    for (const m of mine) if (!merged.has(m.id)) out.push(row(m, null));
+    return out.sort((a, b) => (b.pinned - a.pinned) || b.updatedAt - a.updatedAt);
   }
 
   /** null = model mặc định của Claude Code. */
@@ -185,6 +212,13 @@ export class Manager {
     if (model === undefined || model === null || model === '' || model === 'default') return null;
     if (typeof model !== 'string' || !/^[\w.:\-\[\]]{1,100}$/.test(model)) throw new HttpError(400, t('Tên model không hợp lệ.', 'Invalid model name.'));
     return model;
+  }
+
+  /** null = mức suy nghĩ mặc định của model. */
+  #effort(effort) {
+    if (effort === undefined || effort === null || effort === '') return null;
+    if (!EFFORTS.includes(effort)) throw new HttpError(400, t(`Mức suy nghĩ không hợp lệ: ${effort}`, `Invalid effort: ${effort}`));
+    return effort;
   }
 
   create({ cwd, title, mode, model }) {
@@ -213,13 +247,15 @@ export class Manager {
     return this.#view(meta);
   }
 
-  patch(id, { title, mode, model }) {
+  patch(id, { title, mode, model, effort, pinned }) {
     const meta = this.#meta(id);
     if (title !== undefined) {
       if (typeof title !== 'string') throw new HttpError(400, t('title phải là chuỗi.', 'title must be a string.'));
       meta.title = title.trim().slice(0, 80);
     }
     if (model !== undefined) meta.model = this.#model(model);
+    if (effort !== undefined) meta.effort = this.#effort(effort);
+    if (pinned !== undefined) meta.pinned = Boolean(pinned);
     if (mode !== undefined) {
       if (!MODES.includes(mode)) throw new HttpError(400, t(`Chế độ không hợp lệ: ${mode}`, `Invalid mode: ${mode}`));
       meta.mode = mode;
@@ -241,26 +277,40 @@ export class Manager {
     this.sessions.delete(meta.id);
     this.live.delete(id);
     this.store.removeEvents(id);
+    this.store.removeAttachments(id);
     this.#save();
   }
 
-  send(id, text) {
+  /** `files`: file gửi kèm từ app, mỗi mục { name, mediaType, data (base64) }. */
+  send(id, text, files) {
     const meta = this.#meta(id);
-    if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, t('Tin nhắn rỗng.', 'The message is empty.'));
+    if (text === undefined || text === null) text = '';
+    const parsed = readAttachments(files);
+    if (typeof text !== 'string' || (!text.trim() && !parsed.length)) throw new HttpError(400, t('Tin nhắn rỗng.', 'The message is empty.'));
+    if (this.#live(id).rewinding) throw new HttpError(409, t('Đang sửa tin cũ, thử lại sau giây lát.', 'An earlier message is being edited. Try again in a moment.'));
+    const dir = this.store.attachmentsDir(id);
+    return this.#send(meta, text, parsed.map((f) => saveAttachment(dir, f)));
+  }
+
+  /** `attachments`: các file đã nằm trong thư mục đính kèm của session. */
+  #send(meta, text, attachments = []) {
+    const id = meta.id;
     const live = this.#live(id);
+    const extra = attachments.length ? { attachments } : {};
     // Claude đang bận: đưa tin vào ngay lượt đang chạy, Claude đọc nó ở bước kế tiếp (như gõ thêm trong lúc
     // Claude Code đang làm việc trên máy tính). Tin nằm ở hàng chờ tới khi Claude thật sự nhận; nếu lượt kết thúc
     // (xong, lỗi hoặc bị dừng) mà tin chưa tới nơi thì các tin còn lại được gộp và gửi thành lượt kế tiếp.
     if (meta.status !== 'idle') {
       if (live.outbox.length >= 20) throw new HttpError(409, t('Đang có quá nhiều tin chờ gửi.', 'Too many messages are already queued.'));
-      live.outbox.push({ text, sent: false });
-      this.#flushOutbox(live);
+      live.outbox.push({ text, ...extra, uuid: crypto.randomUUID(), sent: false });
+      this.#flushOutbox(id, live);
       this.#bump(id);
       return this.#view(meta);
     }
-    if (!meta.title) meta.title = text.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!meta.title) meta.title = (text.trim() || attachments[0].name).replace(/\s+/g, ' ').slice(0, 40);
+    const uuid = crypto.randomUUID();
     meta.status = 'running';
-    this.#append(id, live, { type: 'user', text });
+    this.#append(id, live, { type: 'user', text, uuid, ...extra });
     live.partial = '';
     live.activity = { kind: 'starting' };
     live.thinking = '';
@@ -268,8 +318,14 @@ export class Manager {
     live.abort = new AbortController();
     const signal = live.abort.signal;
 
+    const dir = this.store.attachmentsDir(id);
+    live.canReadFiles = fs.existsSync(dir);
     const run = this.runner({
       text,
+      attachments: attachments.map((a) => ({ ...a, path: path.join(dir, a.file) })),
+      uuid,
+      attachmentsDir: live.canReadFiles ? dir : null,
+      effort: meta.effort || null,
       cwd: meta.cwd,
       resume: meta.claudeSessionId,
       mode: meta.mode,
@@ -302,8 +358,9 @@ export class Manager {
         // Có tin đang chờ: gửi tiếp ngay, kể cả khi lượt vừa rồi bị dừng (gõ lời sửa rồi bấm Dừng là để
         // lời sửa đó có hiệu lực liền). Chưa cần thông báo "đã xong" vì Claude còn làm tiếp.
         if (live.outbox.length) {
-          const next = live.outbox.splice(0).map((m) => m.text).join('\n\n');
-          try { this.send(id, next); } catch (err) { this.#append(id, live, { type: 'error', text: String(err?.message || err) }); }
+          const waiting = live.outbox.splice(0);
+          const next = waiting.map((m) => m.text).filter(Boolean).join('\n\n');
+          try { this.#send(meta, next, waiting.flatMap((m) => m.attachments || [])); } catch (err) { this.#append(id, live, { type: 'error', text: String(err?.message || err) }); }
           return;
         }
         // Người dùng tự bấm Dừng thì không cần báo lại cho chính họ.
@@ -327,15 +384,112 @@ export class Manager {
   }
 
   /** Đưa các tin đang chờ vào lượt đang chạy, theo đúng thứ tự; dừng ở tin đầu tiên chưa đưa được. */
-  #flushOutbox(live) {
+  #flushOutbox(id, live) {
     if (!live.inject) return;
     for (const m of live.outbox) {
       if (m.sent) continue;
       let ok = false;
-      try { ok = live.inject(m.text) === true; } catch { /* runner đã đóng */ }
+      const dir = this.store.attachmentsDir(id);
+      const attachments = (m.attachments || []).map((a) => ({ ...a, path: path.join(dir, a.file) }));
+      // Lượt bắt đầu khi chưa có file nào thì Claude chưa được phép đọc thư mục đính kèm: để tin đó cho lượt sau.
+      if (attachments.some((a) => a.kind !== 'image') && !live.canReadFiles) return;
+      try { ok = live.inject(m.text, { attachments, uuid: m.uuid }) === true; } catch { /* runner đã đóng */ }
       if (!ok) return;
       m.sent = true;
     }
+  }
+
+  /**
+   * Sửa tin nhắn `seq` rồi gửi lại từ đó; bỏ `text` thì gửi lại y nguyên (tạo lại câu trả lời).
+   * Phần hội thoại từ tin đó trở đi được tách sang nhánh mới; nhánh cũ còn nguyên và xem lại được
+   * (switchVersion). File trên máy mà Claude đã sửa thì KHÔNG được hoàn lại.
+   */
+  async rewind(id, { seq, uuid, text }) {
+    const meta = this.#meta(id);
+    const live = this.#live(id);
+    if (meta.status !== 'idle' || live.rewinding) throw new HttpError(409, t('Claude đang bận. Chờ xong hoặc bấm Dừng rồi thử lại.', 'Claude is busy. Wait for it to finish or stop it, then try again.'));
+    const at = live.events.findIndex((e) => e.seq === seq && e.type === 'user' && (!uuid || e.uuid === uuid));
+    if (at < 0) throw new HttpError(404, t('Không tìm thấy tin nhắn này. Mở lại cuộc trò chuyện rồi thử lại.', 'This message was not found. Reopen the conversation and try again.'));
+    const event = live.events[at];
+    if (text === undefined) text = event.text;
+    if (typeof text !== 'string' || (!text.trim() && !event.attachments?.length)) throw new HttpError(400, t('Tin nhắn rỗng.', 'The message is empty.'));
+
+    live.rewinding = true;
+    try {
+      const before = meta.claudeSessionId;
+      let branch = null;
+      if (before) {
+        const target = event.uuid || await this.#findUuid(meta, live, event);
+        branch = target ? await this.history.forkBefore(before, meta.cwd, target) : undefined;
+        if (branch === undefined) throw new HttpError(409, t('Không sửa được tin này vì nó không nằm riêng trong lịch sử của Claude (ví dụ tin gửi giữa lượt).', "This message cannot be edited because it is not a separate entry in Claude's history (for example, it was sent mid-turn)."));
+      }
+      if (!this.sessions.has(id)) throw new HttpError(404, t('Session đã bị xoá.', 'This session was removed.'));
+      if (before) {
+        meta.versions = [...new Set([...(meta.versions || []), before])];
+        if (branch) meta.versions.push(branch);
+      }
+      meta.claudeSessionId = branch;
+      live.events = live.events.slice(0, at);
+      live.seq = live.events.at(-1)?.seq || 0;
+      live.epoch++;
+      this.store.replaceEvents(id, live.events);
+    } finally {
+      live.rewinding = false;
+    }
+    return this.#send(meta, text, event.attachments || []);
+  }
+
+  /** Tin lưu từ trước khi app ghi uuid: dò trong transcript, theo cùng nội dung và cùng thứ tự tính từ cuối. */
+  async #findUuid(meta, live, event) {
+    const same = (list) => list.filter((e) => e.type === 'user' && e.text === event.text);
+    const mine = same(live.events);
+    const theirs = same(await this.history.events(meta.claudeSessionId, meta.cwd));
+    return theirs[theirs.length - (mine.length - mine.indexOf(event))]?.uuid || null;
+  }
+
+  /** Chuyển giữa các nhánh sinh ra khi sửa tin. */
+  async switchVersion(id, index) {
+    const meta = this.#meta(id);
+    const live = this.#live(id);
+    if (meta.status !== 'idle' || live.rewinding) throw new HttpError(409, t('Claude đang bận. Chờ xong hoặc bấm Dừng rồi thử lại.', 'Claude is busy. Wait for it to finish or stop it, then try again.'));
+    const target = Number.isInteger(index) ? meta.versions?.[index] : undefined;
+    if (!target) throw new HttpError(404, t('Không có phiên bản này.', 'No such version.'));
+    if (target === meta.claudeSessionId) return this.#view(meta);
+    live.rewinding = true;
+    const previous = meta.claudeSessionId;
+    try {
+      meta.claudeSessionId = target;
+      if (!await this.#resync(meta, true)) {
+        meta.claudeSessionId = previous;
+        throw new HttpError(404, t('Phiên bản này không còn trên máy.', 'This version is no longer on the computer.'));
+      }
+    } finally {
+      live.rewinding = false;
+    }
+    this.#save();
+    this.#bump(id);
+    return this.#view(meta);
+  }
+
+  /** Đường dẫn của một file đính kèm; chỉ nhận đúng tên do máy chủ đặt. */
+  attachment(id, file) {
+    this.#meta(id);
+    const full = path.join(this.store.attachmentsDir(id), file);
+    if (!isStoredName(file) || !fs.existsSync(full)) throw new HttpError(404, t('Không có file này.', 'No such file.'));
+    const ext = path.extname(file).slice(1);
+    const image = file.startsWith('img-');
+    return { path: full, kind: image ? 'image' : 'file', mediaType: image ? `image/${ext === 'jpg' ? 'jpeg' : ext}` : '' };
+  }
+
+  /** Ảnh đọc từ transcript được ghi ra file để app tải về; file đã có sẵn thì chỉ giữ tham chiếu. */
+  #keepAttachments(id, list) {
+    const dir = this.store.attachmentsDir(id);
+    return list.slice(0, 50).flatMap((a) => {
+      if (a.data) {
+        try { return [saveAttachment(dir, readAttachments([{ name: 'image', mediaType: a.mediaType, data: a.data }])[0])]; } catch { return []; }
+      }
+      return [{ kind: 'file', name: a.name, file: a.file, size: a.size || 0 }];
+    });
   }
 
   interrupt(id) {
@@ -408,7 +562,7 @@ export class Manager {
       epoch: live.epoch,
       reset,
       limits: this.limits,
-      queued: live.outbox.map((m) => m.text),
+      queued: live.outbox.map((m) => [m.text, ...(m.attachments || []).map((a) => `[${a.name}]`)].filter(Boolean).join(' ')),
       // Số tin đầu hàng đã nằm trong lượt đang chạy, Claude sẽ đọc ở bước kế tiếp (không huỷ được nữa).
       queuedSent: live.outbox.filter((m) => m.sent).length,
       // Claude đang làm gì và lượt này đã chạy bao lâu (tính ở máy chủ, để không lệch theo đồng hồ điện thoại).
@@ -456,7 +610,7 @@ export class Manager {
    * Nạp lại lịch sử; #resync đánh thức các app đang chờ và chúng nhận bản mới (reset).
    */
   async #checkExternal(meta, live) {
-    if (live.checking || meta.status !== 'idle' || !meta.claudeSessionId || !this.sessions.has(meta.id)) return;
+    if (live.checking || live.rewinding || meta.status !== 'idle' || !meta.claudeSessionId || !this.sessions.has(meta.id)) return;
     live.checking = true;
     try {
       const written = this.history.mtime ? await this.history.mtime(meta.claudeSessionId, meta.cwd) : null;
@@ -482,11 +636,11 @@ export class Manager {
       // Trừ hao 2 giây: Claude có thể ghi transcript ngay sau khi lượt của mình kết thúc.
       if (!force && (info.updatedAt || 0) <= (meta.syncedAt || 0) + 2000) return;
       const raw = await this.history.events(meta.claudeSessionId, meta.cwd);
-      if (!this.sessions.has(meta.id) || meta.status !== 'idle') return;
+      if (!this.sessions.has(meta.id) || meta.status !== 'idle' || (this.live.get(meta.id)?.rewinding && !force)) return;
       if (!raw.length && !force) return;
       const live = this.#live(meta.id);
       const base = info.updatedAt || Date.now();
-      live.events = raw.map((e, i) => ({ seq: i + 1, ts: base, ...e }));
+      live.events = raw.map((e, i) => ({ seq: i + 1, ts: base, ...e, ...(e.attachments ? { attachments: this.#keepAttachments(meta.id, e.attachments) } : {}) }));
       live.seq = live.events.length;
       live.epoch++;
       live.version++;
@@ -494,6 +648,7 @@ export class Manager {
       meta.syncedAt = Date.now();
       this.#save();
       this.#wake(live);
+      return true;
     } catch (err) {
       // Không đọc được lịch sử thì vẫn dùng bản đang có, không chặn người dùng.
       console.error(t(`Không đồng bộ được lịch sử session ${meta.id}: ${err?.message || err}`, `Could not sync the history of session ${meta.id}: ${err?.message || err}`));
@@ -551,14 +706,15 @@ export class Manager {
     if (ev.type === 'tool_result') live.activity = { kind: 'working' };
     // Runner sẵn sàng nhận tin giữa lượt: đưa các tin đã xếp hàng từ trước đó.
     if (ev.type === 'ready') {
-      this.#flushOutbox(live);
+      this.#flushOutbox(id, live);
       this.#bump(id);
       return;
     }
     // Claude đã nhận các tin chèn giữa lượt: lúc này chúng mới thành một dòng trong lịch sử, đúng vị trí.
     if (ev.type === 'delivered') {
       for (let i = 0; i < ev.count && live.outbox[0]?.sent; i++) {
-        this.#append(id, live, { type: 'user', text: live.outbox.shift().text });
+        const { text, attachments, uuid } = live.outbox.shift();
+        this.#append(id, live, { type: 'user', text, uuid, ...(attachments ? { attachments } : {}) });
       }
       return;
     }
@@ -570,6 +726,7 @@ export class Manager {
     if (ev.type === 'init') {
       if (ev.claudeSessionId && ev.claudeSessionId !== meta.claudeSessionId) {
         meta.claudeSessionId = ev.claudeSessionId;
+        if (meta.versions && !meta.versions.includes(ev.claudeSessionId)) meta.versions.push(ev.claudeSessionId);
         this.#save();
       }
       return;
@@ -628,4 +785,15 @@ export class Manager {
       }, { once: true });
     });
   }
+}
+
+/** Bỏ hoa thường và dấu, để gõ "bao cao" cũng tìm ra "Báo cáo". */
+export function fold(text) {
+  return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+}
+
+function snippet(text, want) {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const at = Math.max(0, fold(flat).indexOf(want) - 30);
+  return (at ? '…' : '') + flat.slice(at, at + 120) + (flat.length > at + 120 ? '…' : '');
 }

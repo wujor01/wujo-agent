@@ -2,6 +2,26 @@
 
 Mọi thay đổi đáng kể của WujoAgent được ghi ở đây. Bản tiếng Anh: `CHANGELOG.en.md`. Hai file phải đi cùng nhau; trang agent.wujo.dev/changelog được dựng từ chúng.
 
+## [1.1.0] - 2026-12-25
+
+### Thêm
+
+- Gửi kèm ảnh và file: nút **+** cạnh ô nhập để chụp ảnh, chọn ảnh hoặc chọn file (tối đa 10 file, tổng 25 MB mỗi tin). File được lưu trên máy tính của bạn để Claude đọc.
+- **Sửa** tin đã gửi và **Tạo lại** câu trả lời. Cuộc trò chuyện chạy lại từ tin đó; bản cũ vẫn xem lại được bằng nút Trước / Sau. File mà Claude đã sửa trên máy không được hoàn lại.
+- Câu trả lời hiển thị đủ định dạng: bảng, danh sách, trích dẫn, liên kết, khối mã có tô màu và nút sao chép.
+- **Xem trước** trang HTML, ảnh SVG và tài liệu Markdown mà Claude viết, ngay trong app.
+- **Sao chép**, **Đọc to**, **Chia sẻ** từng câu trả lời; chia sẻ cả cuộc trò chuyện từ phần cài đặt.
+- **Chat gần đây**: mọi cuộc trò chuyện ở mọi thư mục, tìm theo tên và nội dung, gõ không dấu cũng ra. Nội dung chỉ tìm được trong các session đã mở qua app.
+- Đổi tên và ghim cuộc trò chuyện: nút ⋯ hoặc nhấn giữ.
+- Chọn mức suy nghĩ của Claude trong bảng chọn model.
+- Giao diện sáng, tối hoặc theo máy.
+- Gợi ý khi mở session mới, và nút xuống tin mới nhất.
+
+### Thay đổi
+
+- App bản này cần server 1.1.0. Trên máy tính chạy `wa update`, rồi chạy lại `wa serve`.
+- Nhấn giữ một session giờ mở bảng thao tác (có nút Gỡ khỏi app) thay vì hỏi gỡ ngay.
+
 ## [1.0.11] - 2026-11-21
 
 ### Thêm

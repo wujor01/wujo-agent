@@ -14,11 +14,19 @@ export type Session = {
   id: string; title: string; cwd: string; mode: Mode; status: Status; model?: string | null;
   costUsd?: number; context?: { percentage: number; totalTokens: number; maxTokens: number; model: string };
   claudeSessionId: string | null; createdAt: number; updatedAt: number;
+  /** Mức suy nghĩ; null là mặc định của model. */
+  effort?: Effort | null; pinned?: boolean;
+  /** Các nhánh sinh ra khi sửa tin đã gửi (id session của Claude), theo thứ tự tạo. */
+  versions?: string[];
 };
+
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type Attachment = { kind: 'image' | 'file'; name: string; file: string; size: number; mediaType?: string };
 
 export type WorkspaceSession = {
   id: string | null; claudeSessionId: string | null; title: string; updatedAt: number;
   status: Status; mode: Mode; gitBranch: string | null;
+  cwd?: string; pinned?: boolean; snippet?: string;
 };
 
 export type Workspace = {
@@ -32,6 +40,7 @@ export type ChatEvent = {
     | 'result' | 'error' | 'stopped';
   text?: string; name?: string; input?: any; toolId?: string; isError?: boolean; ok?: boolean;
   requestId?: string; decision?: string; toolName?: string; title?: string; costUsd?: number | null;
+  uuid?: string; attachments?: Attachment[];
 };
 
 export type Pending = {
@@ -47,7 +56,7 @@ export type PollResult = {
 
 export type Limits = Record<string, { percent: number; resetsAt: number | null; status: string; at: number }>;
 
-export type ModelInfo = { value: string; name: string; description: string };
+export type ModelInfo = { value: string; name: string; description: string; efforts?: Effort[] };
 export type SlashCommand = { name: string; description: string; argumentHint: string };
 export type McpServer = { name: string; status: string; error: string; scope: string; tools: string[] };
 export type Capabilities = {
@@ -95,9 +104,9 @@ export function parseAddress(input: string, fallbackPort = 7433): { host: string
 
 /**
  * Phiên bản server thấp nhất mà bản app này cần để mọi tính năng chạy đúng (gửi tin giữa lượt, dòng trạng thái,
- * xem suy nghĩ, đổi token). Tăng số này mỗi khi app bắt đầu dựa vào một thay đổi mới ở server.
+ * xem suy nghĩ, đổi token, gửi kèm file, sửa tin, chat gần đây). Tăng số này mỗi khi app bắt đầu dựa vào một thay đổi mới ở server.
  */
-export const MIN_SERVER = '1.0.6';
+export const MIN_SERVER = '1.1.0';
 
 /** So hai số phiên bản dạng "1.2.3": âm nếu a cũ hơn b. */
 export function compareVersions(a: string, b: string): number {
@@ -227,7 +236,7 @@ export class Api {
   open(cwd: string, claudeSessionId?: string | null) {
     return this.req<{ session: Session }>('POST', '/sessions', { cwd, claudeSessionId: claudeSessionId || undefined }, 30000);
   }
-  patch(id: string, body: { title?: string; mode?: Mode; model?: string | null }) {
+  patch(id: string, body: { title?: string; mode?: Mode; model?: string | null; effort?: Effort | null; pinned?: boolean }) {
     return this.req<{ session: Session }>('PATCH', `/sessions/${id}`, body);
   }
   capabilities(id: string, fresh = false) {
@@ -239,7 +248,22 @@ export class Api {
     return this.req<{ ok: boolean; devices: number }>('POST', '/push/register', body);
   }
   pushUnregister(token: string) { return this.req<{ ok: boolean; devices: number }>('POST', '/push/unregister', { token }); }
-  send(id: string, text: string) { return this.req<{ session: Session }>('POST', `/sessions/${id}/messages`, { text }); }
+  send(id: string, text: string, files: { name: string; data: string }[] = []) {
+    const attachments = files.length ? files.map(({ name, data }) => ({ name, data })) : undefined;
+    return this.req<{ session: Session }>('POST', `/sessions/${id}/messages`, { text, attachments }, files.length ? 180000 : 15000);
+  }
+  /** Sửa tin `seq` rồi gửi lại từ đó; không có `text` thì tạo lại câu trả lời cho nó. */
+  rewind(id: string, body: { seq: number; uuid?: string; text?: string }) {
+    return this.req<{ session: Session }>('POST', `/sessions/${id}/rewind`, body, 60000);
+  }
+  switchVersion(id: string, index: number) {
+    return this.req<{ session: Session }>('POST', `/sessions/${id}/version`, { index }, 60000);
+  }
+  recent(q: string) { return this.req<{ sessions: WorkspaceSession[] }>('GET', `/recent?q=${encodeURIComponent(q)}`, undefined, 30000); }
+  /** Địa chỉ và header để tải một ảnh đã gửi kèm. */
+  attachment(id: string, file: string) {
+    return { uri: `${this.base}/sessions/${id}/attachments/${encodeURIComponent(file)}`, headers: { Authorization: `Bearer ${this.token}` } };
+  }
   interrupt(id: string) { return this.req<{ session: Session }>('POST', `/sessions/${id}/interrupt`); }
   /** Đổi token của máy chủ. `keepPush`: mã thông báo đẩy của máy này, để nó vẫn nhận thông báo. */
   resetToken(keepPush?: string) { return this.req<{ token: string }>('POST', '/token/reset', { keepPush }); }

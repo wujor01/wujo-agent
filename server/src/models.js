@@ -50,7 +50,7 @@ async function probe(cwd) {
     return {
       // Không trả email: app chỉ cần biết gói đang dùng.
       account: { plan: account.subscriptionType || '', organization: account.organization || '' },
-      models: models.map((m) => ({ value: m.value, name: m.displayName || m.value, description: m.description || '' })),
+      models: models.map((m) => ({ value: m.value, name: m.displayName || m.value, description: m.description || '', efforts: m.supportsEffort ? m.supportedEffortLevels || [] : [] })),
       commands: commands
         .map((c) => ({ name: c.name, description: c.description || '', argumentHint: c.argumentHint || '' }))
         .sort((a, b) => a.name.localeCompare(b.name)),

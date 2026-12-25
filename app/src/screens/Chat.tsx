@@ -1,23 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet,
+  ActivityIndicator, AppState, FlatList, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View,
 } from 'react-native';
 import {
-  Api, Capabilities, ChatEvent, Limits, Mode, Pending, PollResult, Server, Session, matchCommands, timeUntil, ServerVersion, serverVersion,
+  Api, Attachment, Capabilities, ChatEvent, Effort, Limits, Mode, Pending, PollResult, Server, Session, matchCommands, timeUntil, ServerVersion, serverVersion,
 } from '../api';
 import { disablePush, enablePush, pushSupported, setOpenSession } from '../push';
 import { confirm } from './Servers';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Button, Header, KeyboardShift, mono, useTheme, ServerVersionNotice,
+  Button, Header, KeyboardShift, Look, Segmented, Sheet, mono, useLook, useTheme, ServerVersionNotice,
 } from '../ui';
+import { conversationMarkdown, copyText, shareText, speak, stopSpeaking } from '../actions';
+import { Draft, DraftRow, MAX_FILES, MAX_TOTAL, SentAttachments, pickFiles, pickImages, takePhoto, tooLarge } from '../attach';
+import { Markdown, PreviewSource, plainText, previewKind } from '../Markdown';
+import { Preview } from '../Preview';
 import { DiffSheet, SessionChange, sessionChanges } from '../Diff';
 import { locale, tr } from '../i18n';
 
 const MODE_LABEL: Record<Mode, string> = {
   default: tr('Hỏi trước khi sửa', 'Ask before edits'), acceptEdits: tr('Tự sửa file', 'Auto-accept edits'), plan: tr('Lập kế hoạch', 'Plan mode'),
   auto: tr('Tự động', 'Auto'),
+};
+const EFFORT_LABEL: Record<Effort, string> = {
+  low: tr('Thấp', 'Low'), medium: tr('Vừa', 'Medium'), high: tr('Cao', 'High'), xhigh: tr('Rất cao', 'Very high'), max: tr('Tối đa', 'Max'),
 };
 const MODE_ORDER: Mode[] = ['default', 'acceptEdits', 'plan', 'auto'];
 
@@ -51,70 +58,27 @@ function permissionDetail(p: Pending): string {
   return JSON.stringify(i, null, 2).slice(0, 1500);
 }
 
-/** `mã` và **đậm** trong một dòng; mọi thứ khác giữ nguyên văn. */
-export function inlineTokens(line: string): { text: string; kind: 'plain' | 'code' | 'bold' }[] {
-  return line.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).filter(Boolean).map((tok) => {
-    if (tok.length > 2 && tok.startsWith('`') && tok.endsWith('`')) return { text: tok.slice(1, -1), kind: 'code' as const };
-    if (tok.length > 4 && tok.startsWith('**') && tok.endsWith('**')) return { text: tok.slice(2, -2), kind: 'bold' as const };
-    return { text: tok, kind: 'plain' as const };
-  });
-}
-
-function inline(line: string, codeBg: string) {
-  return inlineTokens(line).map((tok, i) => {
-    if (tok.kind === 'code') return <Text key={i} style={{ fontFamily: mono, fontSize: 14, backgroundColor: codeBg }}>{tok.text}</Text>;
-    if (tok.kind === 'bold') return <Text key={i} style={{ fontWeight: '700' }}>{tok.text}</Text>;
-    return tok.text;
-  });
-}
-
-/** Văn bản có khối ``` hiển thị chữ đơn cách; phần còn lại giữ nguyên. */
-function RichText({ text, color }: { text: string; color: string }) {
-  const t = useTheme();
-  const parts = useMemo(() => text.split(/```[^\n]*\n?/), [text]);
-  return (
-    <View>
-      {parts.map((part, idx) => {
-        if (!part) return null;
-        if (idx % 2 === 1) {
-          return (
-            <View key={idx} style={[s.code, { backgroundColor: t.code }]}>
-              <Text selectable style={{ color: t.text, fontFamily: mono, fontSize: 12.5 }}>{part.replace(/\n$/, '')}</Text>
-            </View>
-          );
-        }
-        return (
-          <Text key={idx} selectable style={{ color, fontSize: 15.5, lineHeight: 22 }}>
-            {part.trim().split('\n').map((line, n, all) => {
-              const heading = /^#{1,6}\s+/.test(line);
-              const body = heading ? line.replace(/^#{1,6}\s+/, '') : line;
-              return (
-                <Text key={n} style={heading ? { fontWeight: '700' } : undefined}>
-                  {inline(body, t.code)}{n < all.length - 1 ? '\n' : ''}
-                </Text>
-              );
-            })}
-          </Text>
-        );
-      })}
-    </View>
-  );
-}
-
 type Row =
-  | { key: string; kind: 'user' | 'assistant' | 'thinking' | 'note' | 'error'; text: string }
-  | { key: string; kind: 'tool'; name: string; summary: string; result?: string; isError?: boolean };
+  | { key: string; kind: 'user'; text: string; seq: number; uuid?: string; ts: number; attachments?: Attachment[] }
+  // `end`: câu trả lời cuối của lượt, nơi hiện các nút thao tác; `turn` là toàn bộ lời Claude trong lượt đó.
+  | { key: string; kind: 'assistant'; text: string; end?: boolean; turn?: string }
+  | { key: string; kind: 'thinking' | 'note' | 'error'; text: string }
+  | { key: string; kind: 'tool'; name: string; summary: string; result?: string; isError?: boolean; preview?: PreviewSource };
 
-function buildRows(events: ChatEvent[]): Row[] {
+export function buildRows(events: ChatEvent[]): Row[] {
   const rows: Row[] = [];
   const tools = new Map<string, Extract<Row, { kind: 'tool' }>>();
   for (const e of events) {
     const key = `e${e.seq}`;
-    if (e.type === 'user') rows.push({ key, kind: 'user', text: e.text || '' });
+    if (e.type === 'user') rows.push({ key, kind: 'user', text: e.text || '', seq: e.seq, uuid: e.uuid, ts: e.ts, attachments: e.attachments });
     else if (e.type === 'thinking') rows.push({ key, kind: 'thinking', text: e.text || '' });
     else if (e.type === 'assistant') rows.push({ key, kind: 'assistant', text: e.text || '' });
     else if (e.type === 'tool_use') {
-      const row = { key, kind: 'tool' as const, name: e.name || 'tool', summary: toolSummary(e.name || '', e.input) };
+      const row: Extract<Row, { kind: 'tool' }> = { key, kind: 'tool', name: e.name || 'tool', summary: toolSummary(e.name || '', e.input) };
+      if (e.name === 'Write' && typeof e.input?.content === 'string') {
+        const kind = previewKind(String(e.input.file_path || ''), e.input.content);
+        if (kind) row.preview = { kind, text: e.input.content, title: row.summary };
+      }
       if (e.toolId) tools.set(e.toolId, row);
       rows.push(row);
     } else if (e.type === 'tool_result') {
@@ -129,10 +93,41 @@ function buildRows(events: ChatEvent[]): Row[] {
     else if (e.type === 'stopped') rows.push({ key, kind: 'note', text: e.text || tr('Đã dừng.', 'Stopped.') });
     else if (e.type === 'result' && !e.ok) rows.push({ key, kind: 'error', text: e.text || tr('Lượt chat kết thúc với lỗi.', 'The turn ended with an error.') });
   }
+  let turn: Extract<Row, { kind: 'assistant' }>[] = [];
+  const close = () => {
+    if (turn.length) { const last = turn[turn.length - 1]; last.end = true; last.turn = turn.map((x) => x.text).join('\n\n'); }
+    turn = [];
+  };
+  for (const row of rows) { if (row.kind === 'user') close(); else if (row.kind === 'assistant') turn.push(row); }
+  close();
   return rows;
 }
 
-function ToolRow({ row }: { row: Extract<Row, { kind: 'tool' }> }) {
+/** Nút chữ nhỏ dưới mỗi tin. */
+function TextAction({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }} accessibilityRole="button"
+      style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+      <Text style={{ color: t.sub, fontSize: 13, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function CopyAction({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return <TextAction label={done ? tr('Đã chép', 'Copied') : tr('Sao chép', 'Copy')}
+    onPress={() => copyText(text).then((ok) => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } })} />;
+}
+
+const IDEAS = [
+  tr('Giải thích dự án này làm gì và cấu trúc của nó', 'Explain what this project does and how it is organized'),
+  tr('Tìm lỗi có thể có trong các thay đổi gần đây', 'Look for possible bugs in the recent changes'),
+  tr('Lập kế hoạch cho một tính năng mới', 'Plan a new feature'),
+  tr('Viết test cho phần chưa có test', 'Write tests for code that has none'),
+];
+
+function ToolRow({ row, onPreview }: { row: Extract<Row, { kind: 'tool' }>; onPreview: (p: PreviewSource) => void }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   return (
@@ -146,6 +141,11 @@ function ToolRow({ row }: { row: Extract<Row, { kind: 'tool' }> }) {
         <Text selectable style={{ color: row.isError ? t.danger : t.sub, fontFamily: mono, fontSize: 12, marginTop: 6 }}>
           {row.result.slice(0, 3000)}
         </Text>
+      ) : null}
+      {row.preview && !row.isError ? (
+        <Pressable onPress={() => onPreview(row.preview!)} hitSlop={6} accessibilityRole="button" style={{ alignSelf: 'flex-start', marginTop: 6 }}>
+          <Text style={{ color: t.accent, fontSize: 13.5, fontWeight: '700' }}>{tr('Xem trước', 'Preview')}</Text>
+        </Pressable>
       ) : null}
     </Pressable>
   );
@@ -282,38 +282,6 @@ function PermissionPopup({ pending, onAnswer, busy, onHide }: {
   );
 }
 
-/**
- * Bảng nổi từ đáy màn chat: cài đặt, chọn model, danh sách file đã sửa.
- *
- * Cố ý KHÔNG dùng Modal của hệ điều hành mà là một lớp phủ nằm trong chính màn chat. iOS chỉ cho hiện một
- * Modal tại một thời điểm: mở Modal thứ hai (xem diff của một file, popup xin quyền, hay chuyển từ bảng
- * cài đặt sang bảng chọn model) trong lúc Modal đầu còn đó thì cái thứ hai không hiện ra nhưng vẫn chặn
- * mọi thao tác, và app đơ. Lớp phủ thường thì không vướng giới hạn đó.
- */
-function Sheet({ title, onClose, children, action }: {
-  title: string; onClose: () => void; children: React.ReactNode; action?: React.ReactNode;
-}) {
-  const t = useTheme();
-  // Nút Back của Android đóng bảng trước, chứ không rời màn chat.
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
-    return () => sub.remove();
-  }, [onClose]);
-  return (
-    <View style={s.overlay} accessibilityViewIsModal>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={tr('Đóng', 'Close')} />
-      <View style={[s.sheet, { backgroundColor: t.bg, borderColor: t.border }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10, gap: 8 }}>
-          <Text style={{ color: t.text, fontSize: 17, fontWeight: '600', flex: 1 }}>{title}</Text>
-          {action}
-          <Button small kind="plain" label={tr('Đóng', 'Close')} onPress={onClose} />
-        </View>
-        <ScrollView keyboardShouldPersistTaps="handled">{children}</ScrollView>
-      </View>
-    </View>
-  );
-}
-
 const LIMIT_LABEL: Record<string, string> = {
   five_hour: tr('Giới hạn 5 giờ', '5-hour limit'), seven_day: tr('Giới hạn 7 ngày', '7-day limit'),
   seven_day_opus: tr('7 ngày (Opus)', '7 days (Opus)'), seven_day_sonnet: tr('7 ngày (Sonnet)', '7 days (Sonnet)'),
@@ -364,14 +332,29 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
   const [sending, setSending] = useState(false);
   const [answering, setAnswering] = useState(false);
   const [error, setError] = useState('');
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [editing, setEditing] = useState<{ seq: number; uuid?: string; hasFiles: boolean } | null>(null);
+  const [preview, setPreview] = useState<PreviewSource | null>(null);
+  const [speaking, setSpeaking] = useState<string | null>(null); // key của tin đang được đọc to
+  const [away, setAway] = useState(false); // đang đọc phía trên, cách đáy khá xa
+  const { look, setLook } = useLook();
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  useEffect(() => () => stopSpeaking(), []);
   const listRef = useRef<FlatList<Row>>(null);
 
   // Giữ danh sách chat dính đáy. `atBottom` ghi lại người dùng có đang ở cuối cuộc trò chuyện không:
   // nếu có thì mọi lần khung chat đổi kích thước (bàn phím mở/đóng, ô nhập cao lên) hay có nội dung mới,
   // danh sách cuộn lại xuống cuối. Nếu họ đã kéo lên đọc tin cũ thì để nguyên chỗ họ đang đọc.
   const atBottom = useRef(true);
+  const lastY = useRef(0);
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(settle.current), []);
   const stickToEnd = useCallback((animated = false) => {
-    if (atBottom.current) listRef.current?.scrollToEnd({ animated });
+    if (!atBottom.current) return;
+    listRef.current?.scrollToEnd({ animated });
+    // Danh sách tính "đáy" theo kích thước các dòng ở lần đo trước, nên hụt khi dòng cuối vừa cao thêm: cuộn lại sau khi đo xong.
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => { if (atBottom.current) listRef.current?.scrollToEnd({ animated: false }); }, 80);
   }, []);
   useEffect(() => {
     // Bàn phím mở làm khung chat thấp đi: phần cuối bị hụt lên trên nếu không cuộn lại.
@@ -392,7 +375,7 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [capsError, setCapsError] = useState('');
   const [capsLoading, setCapsLoading] = useState(false);
-  const [sheet, setSheet] = useState<'model' | 'settings' | 'changes' | null>(null);
+  const [sheet, setSheet] = useState<'model' | 'settings' | 'changes' | 'attach' | null>(null);
   const [viewing, setViewing] = useState<SessionChange | null>(null);
   const [limits, setLimits] = useState<Limits>({});
   const [version, setVersion] = useState<ServerVersion | null>(null);
@@ -459,26 +442,90 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
   }, [api, initial.id]);
 
   const rows = useMemo(() => buildRows(events), [events]);
+  const lastAnswer = useMemo(() => {
+    const last = rows.findLastIndex((x) => x.kind === 'assistant');
+    return last > rows.findLastIndex((x) => x.kind === 'user') ? rows[last].key : null;
+  }, [rows]);
   const changes = useMemo(() => sessionChanges(events, session.cwd), [events, session.cwd]);
   const busy = session.status !== 'idle';
 
+  const tooOld = !!version?.tooOld; // server cũ bỏ qua file kèm mà không báo, nên không cho gửi
+
   async function send() {
     const msg = text.trim();
-    if (!msg || sending) return; // Claude đang bận vẫn gửi được: máy tính xếp tin vào hàng chờ
+    if ((!msg && !drafts.length && !editing?.hasFiles) || sending) return; // Claude đang bận vẫn gửi được: máy tính xếp tin vào hàng chờ
+    if (editing) return resend({ seq: editing.seq, uuid: editing.uuid, text: msg });
     // Hai lệnh này là bảng điều khiển trong Claude Code, không phải lời nhắn cho Claude: mở bảng tương ứng.
     if (msg === '/mcp' || msg === '/usage' || msg === '/status') { setText(''); Keyboard.dismiss(); setSheet('settings'); loadCaps(true); return; }
     if (msg === '/model') { setText(''); Keyboard.dismiss(); setSheet('model'); return; }
     setSending(true); setError('');
     try {
-      const r = await api.send(session.id, msg);
-      setText(''); setSession(r.session);
+      const r = await api.send(session.id, msg, drafts);
+      setText(''); setDrafts([]); setSession(r.session);
       atBottom.current = true;
     } catch (e: any) {
-      setError(e.message); // giữ nguyên chữ đã gõ để gửi lại
+      setError(e.message); // giữ nguyên chữ đã gõ và file đã chọn để gửi lại
     } finally {
       setSending(false);
     }
   }
+
+  /** Gửi lại từ một tin cũ: có `text` là sửa tin, không có là tạo lại câu trả lời. */
+  async function resend(body: { seq: number; uuid?: string; text?: string }) {
+    setSending(true); setError('');
+    try {
+      const r = await api.rewind(session.id, body);
+      if (body.text !== undefined) { setText(''); setEditing(null); }
+      setSession(r.session);
+      atBottom.current = true;
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function regenerate() {
+    const last = [...events].reverse().find((e) => e.type === 'user');
+    if (!last) return;
+    const go = () => resend({ seq: last.seq, uuid: last.uuid });
+    // Lượt có dùng tool thì có thể đã đổi file hoặc chạy lệnh: báo trước, vì làm lại không hoàn tác những việc đó.
+    if (events.some((e) => e.seq > last.seq && e.type === 'tool_use')) {
+      confirm(tr('Tạo lại câu trả lời?', 'Regenerate the answer?'),
+        tr('Claude sẽ làm lại từ đầu lượt này. Các file đã sửa và lệnh đã chạy không được hoàn lại.', 'Claude will redo this turn from the start. File changes and commands that already ran are not undone.'), go);
+    } else go();
+  }
+
+  function startEdit(r: Extract<Row, { kind: 'user' }>) {
+    setEditing({ seq: r.seq, uuid: r.uuid, hasFiles: !!r.attachments?.length });
+    setText(r.text); setDrafts([]);
+    inputRef.current?.focus();
+  }
+
+  async function attach(pick: (limit: number) => Promise<Draft[]>) {
+    setSheet(null); setError('');
+    try {
+      const more = await pick(MAX_FILES - drafts.length);
+      const next = [...drafts, ...more].slice(0, MAX_FILES);
+      if (next.reduce((n, d) => n + d.size, 0) > MAX_TOTAL) throw tooLarge();
+      setDrafts(next);
+    } catch (e: any) {
+      setError(e?.message || tr('Không đọc được file.', 'Could not read the file.'));
+    }
+  }
+
+  function toggleSpeak(key: string, body: string) {
+    if (speaking === key) { stopSpeaking(); setSpeaking(null); return; }
+    setSpeaking(key);
+    speak(plainText(body), () => setSpeaking((now) => (now === key ? null : now)));
+  }
+
+  async function goVersion(index: number) {
+    setError(''); setEditing(null);
+    try { setSession((await api.switchVersion(session.id, index)).session); } catch (e: any) { setError(e.message); }
+  }
+  const versions = session.versions || [];
+  const versionAt = versions.indexOf(session.claudeSessionId || '');
 
   async function answer(decision: 'allow' | 'allow_always' | 'deny', answers?: Record<string, string>) {
     if (!pending) return;
@@ -549,6 +596,11 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
   const currentModel = session.model || 'default';
   const modelName = caps?.models.find((m) => m.value === currentModel)?.name || (session.model || tr('Mặc định', 'Default'));
 
+  const efforts = caps?.models.find((m) => m.value === currentModel)?.efforts || [];
+  async function setEffort(next: Effort | null) {
+    try { setSession((await api.patch(session.id, { effort: next })).session); } catch (e: any) { setError(e.message); }
+  }
+
   async function setMode(next: Mode) {
     try { setSession((await api.patch(session.id, { mode: next })).session); } catch (e: any) { setError(e.message); }
   }
@@ -556,7 +608,7 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
 
   const footer = (
     <View>
-      {partial ? <View style={s.row}><RichText text={partial} color={t.text} /></View> : null}
+      {partial ? <View style={s.row}><Markdown text={partial} /></View> : null}
       {busy && thinking ? (
         <View style={[s.thinking, { borderLeftColor: t.border }]}>
           <Text style={{ color: t.sub, fontSize: 13.5, lineHeight: 19, fontStyle: 'italic' }}>{thinking}</Text>
@@ -585,6 +637,14 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
           </View>
         )} />
       {offline ? <Text style={[s.banner, { color: t.warn, borderColor: t.border }]}>{offline}</Text> : null}
+      {versions.length > 1 && versionAt >= 0 ? (
+        <View style={[s.versions, { borderBottomColor: t.border }]}>
+          <Text style={{ color: t.sub, fontSize: 13, flex: 1 }}>{tr(`Phiên bản ${versionAt + 1} / ${versions.length}`, `Version ${versionAt + 1} of ${versions.length}`)}</Text>
+          <Button small kind="plain" label={tr('Trước', 'Previous')} disabled={busy || versionAt === 0} onPress={() => goVersion(versionAt - 1)} />
+          <Button small kind="plain" label={tr('Sau', 'Next')} disabled={busy || versionAt === versions.length - 1} onPress={() => goVersion(versionAt + 1)} />
+        </View>
+      ) : null}
+      <View style={{ flex: 1 }}>
       <FlatList
         ref={listRef}
         data={rows}
@@ -597,25 +657,65 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
         scrollEventThrottle={64}
         onScroll={(e) => {
           const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          atBottom.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 80;
+          const gap = contentSize.height - layoutMeasurement.height - contentOffset.y;
+          // Chỉ thôi dính đáy khi người dùng kéo LÊN. Nội dung mới cao hơn 80 (bảng, khối mã) cũng làm khoảng cách
+          // tới đáy tăng vọt, nhưng lúc đó vị trí cuộn không lùi lại.
+          if (gap < 80) atBottom.current = true;
+          else if (contentOffset.y < lastY.current - 2) atBottom.current = false;
+          lastY.current = contentOffset.y;
+          setAway(gap > 300);
         }}
         ListEmptyComponent={!loaded ? undefined : (
-          <Text style={{ color: t.sub, textAlign: 'center', marginTop: 40, paddingHorizontal: 24 }}>
-            {tr('Gõ tin nhắn đầu tiên để bắt đầu.', 'Type your first message to start.')}
-          </Text>
+          <View style={{ paddingHorizontal: 20, paddingTop: 48, gap: 10 }}>
+            <Text style={{ color: t.text, fontSize: 24, fontWeight: '600', textAlign: 'center' }}>{tr('Hôm nay mình làm gì?', 'What are we working on?')}</Text>
+            <Text style={{ color: t.sub, textAlign: 'center', marginBottom: 12 }}>
+              {tr('Gõ tin nhắn, gửi ảnh hoặc file, hay chọn một gợi ý.', 'Type a message, attach a photo or file, or pick a suggestion.')}
+            </Text>
+            {IDEAS.map((idea) => (
+              <Pressable key={idea} onPress={() => { setText(idea); inputRef.current?.focus(); }} accessibilityRole="button"
+                style={({ pressed }) => [s.option, { borderWidth: 1, borderColor: t.border, backgroundColor: t.card, padding: 13, marginBottom: 0, opacity: pressed ? 0.7 : 1 }]}>
+                <Text style={{ color: t.text, fontSize: 15 }}>{idea}</Text>
+              </Pressable>
+            ))}
+          </View>
         )}
         ListFooterComponent={footer}
         renderItem={({ item: r }) => {
-          if (r.kind === 'tool') return <ToolRow row={r} />;
+          if (r.kind === 'tool') return <ToolRow row={r} onPreview={setPreview} />;
           if (r.kind === 'thinking') return <ThinkingRow text={r.text} />;
           if (r.kind === 'user') {
             return (
-              <View style={[s.user, { backgroundColor: t.userBubble }]}>
-                <Text selectable style={{ color: t.text, fontSize: 15.5, lineHeight: 22 }}>{r.text}</Text>
+              <View style={{ marginBottom: 6 }}>
+                {r.attachments?.length ? <SentAttachments api={api} sessionId={session.id} list={r.attachments} /> : null}
+                {r.text ? (
+                  <View style={[s.user, { backgroundColor: t.userBubble }]}>
+                    <Text selectable style={{ color: t.text, fontSize: 15.5, lineHeight: 22 }}>{r.text}</Text>
+                  </View>
+                ) : null}
+                <View style={[s.actions, { justifyContent: 'flex-end' }]}>
+                  <Text style={{ color: t.sub, fontSize: 12.5 }}>{new Date(r.ts).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</Text>
+                  {!busy && !tooOld ? <TextAction label={tr('Sửa', 'Edit')} onPress={() => startEdit(r)} /> : null}
+                  {r.text ? <CopyAction text={r.text} /> : null}
+                </View>
               </View>
             );
           }
-          if (r.kind === 'assistant') return <View style={s.row}><RichText text={r.text} color={t.text} /></View>;
+          if (r.kind === 'assistant') {
+            const latest = r.key === lastAnswer;
+            return (
+              <View style={s.row}>
+                <Markdown text={r.text} onPreview={setPreview} />
+                {r.end && !(busy && latest) ? (
+                  <View style={[s.actions, { marginHorizontal: 0, marginTop: 6 }]}>
+                    <CopyAction text={r.turn || r.text} />
+                    <TextAction label={speaking === r.key ? tr('Dừng đọc', 'Stop reading') : tr('Đọc to', 'Read aloud')} onPress={() => toggleSpeak(r.key, r.turn || r.text)} />
+                    <TextAction label={tr('Chia sẻ', 'Share')} onPress={() => { shareText(r.turn || r.text, session.title || 'Claude').catch((e) => setError(e.message)); }} />
+                    {latest && !tooOld ? <TextAction label={tr('Tạo lại', 'Regenerate')} onPress={regenerate} /> : null}
+                  </View>
+                ) : null}
+              </View>
+            );
+          }
           return (
             <Text style={{ color: r.kind === 'error' ? t.danger : t.sub, fontSize: 13, paddingHorizontal: 16, paddingVertical: 4 }}>
               {r.text}
@@ -623,6 +723,14 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
           );
         }}
       />
+      {away ? (
+        <Pressable onPress={() => { atBottom.current = true; listRef.current?.scrollToEnd({ animated: true }); }} accessibilityRole="button"
+          accessibilityLabel={tr('Xuống tin mới nhất', 'Jump to the latest message')}
+          style={[s.jump, { backgroundColor: t.card, borderColor: t.border }]}>
+          <Text style={{ color: t.text, fontSize: 20, lineHeight: 24 }}>↓</Text>
+        </Pressable>
+      ) : null}
+      </View>
       {pending && permHidden ? (
         <Pressable onPress={() => setPermHidden(false)} accessibilityRole="button"
           style={[s.waitBar, { backgroundColor: t.accent }]}>
@@ -632,7 +740,7 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
           <Text style={{ color: t.accentText, fontSize: 14, fontWeight: '700' }}>{tr('Xem', 'Review')}</Text>
         </Pressable>
       ) : null}
-      {pending && !permHidden && !sheet && !viewing ? (
+      {pending && !permHidden && !sheet && !viewing && !preview ? (
         <PermissionPopup key={pending.requestId} pending={pending} onAnswer={answer} busy={answering}
           onHide={() => setPermHidden(true)} />
       ) : null}
@@ -680,8 +788,26 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
             <Text style={{ color: t.sub, fontSize: 12.5 }}>Model: <Text style={{ color: t.accent, fontWeight: '600' }}>{modelName}</Text></Text>
           </Pressable>
         </View>
+        {editing ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.accent, fontSize: 13, fontWeight: '700' }}>{tr('Đang sửa tin đã gửi', 'Editing a sent message')}</Text>
+              <Text style={{ color: t.sub, fontSize: 12 }}>{tr('Cuộc trò chuyện chạy lại từ đây, bản cũ vẫn xem lại được. File Claude đã sửa không được hoàn lại.', 'The conversation restarts from here; the old version stays available. Files Claude changed are not restored.')}</Text>
+            </View>
+            <Button small kind="plain" label={tr('Huỷ', 'Cancel')} onPress={() => { setEditing(null); setText(''); }} />
+          </View>
+        ) : null}
+        <DraftRow drafts={drafts} onRemove={(k) => setDrafts((d) => d.filter((x) => x.key !== k))} />
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+          {!editing ? (
+            <Pressable onPress={() => { Keyboard.dismiss(); setSheet('attach'); }} disabled={sending || drafts.length >= MAX_FILES} accessibilityRole="button"
+              accessibilityLabel={tr('Gửi kèm ảnh hoặc file', 'Attach a photo or file')}
+              style={{ width: 42, height: 42, borderRadius: 21, borderWidth: 1, borderColor: t.border, backgroundColor: t.card, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: t.text, fontSize: 24, lineHeight: 28 }}>+</Text>
+            </Pressable>
+          ) : null}
           <TextInput
+            ref={inputRef}
             value={text}
             onChangeText={setText}
             placeholder={tr('Nhắn cho Claude…', 'Message Claude…')}
@@ -691,9 +817,24 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
             style={[s.input, { color: t.text, borderColor: t.border, backgroundColor: t.card }]}
           />
           {busy ? <Button kind="danger" label={tr('Dừng', 'Stop')} onPress={() => api.interrupt(session.id).catch((e) => setError(e.message))} /> : null}
-          {!busy || text.trim() ? <Button label={tr('Gửi', 'Send')} onPress={send} busy={sending} disabled={!text.trim()} /> : null}
+          {!busy || text.trim() || drafts.length ? <Button label={tr('Gửi', 'Send')} onPress={send} busy={sending} disabled={(!text.trim() && !drafts.length && !editing?.hasFiles) || (!!editing && busy)} /> : null}
         </View>
       </View>
+      {preview ? <Preview source={preview} onClose={() => setPreview(null)} /> : null}
+      {sheet === 'attach' ? (
+        <Sheet title={tr('Gửi kèm', 'Attach')} onClose={closeSheet}>
+          {tooOld ? <ServerVersionNotice v={version} /> : (
+            <View style={{ gap: 10 }}>
+              {Platform.OS !== 'web' ? <Button kind="plain" label={tr('Chụp ảnh', 'Take a photo')} onPress={() => attach(takePhoto)} /> : null}
+              <Button kind="plain" label={tr('Chọn ảnh', 'Choose photos')} onPress={() => attach(pickImages)} />
+              <Button kind="plain" label={tr('Chọn file', 'Choose files')} onPress={() => attach(pickFiles)} />
+            </View>
+          )}
+          <Text style={{ color: t.sub, fontSize: 12, marginTop: 10 }}>
+            {tr(`Tối đa ${MAX_FILES} file, tổng 25 MB. File được lưu trên máy tính của bạn để Claude đọc.`, `Up to ${MAX_FILES} files, 25 MB in total. Files are stored on your computer for Claude to read.`)}
+          </Text>
+        </Sheet>
+      ) : null}
       {sheet === 'model' ? (
         <Sheet title={tr('Chọn model', 'Choose model')} onClose={closeSheet}>
           {capsLoading && !caps ? <ActivityIndicator color={t.accent} style={{ margin: 20 }} /> : null}
@@ -701,6 +842,15 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
             <View>
               <Text style={{ color: t.danger, marginBottom: 10 }}>{capsError}</Text>
               <Button kind="plain" label={tr('Thử lại', 'Retry')} onPress={() => loadCaps(true)} />
+            </View>
+          ) : null}
+          {efforts.length ? (
+            <View>
+              <SectionTitle text={tr('Mức suy nghĩ', 'Thinking effort')} />
+              <Segmented<Effort | 'default'> label="" value={session.effort || 'default'} onChange={(v) => setEffort(v === 'default' ? null : v)}
+                options={[{ value: 'default', label: tr('Mặc định', 'Default') }, ...efforts.map((v) => ({ value: v, label: EFFORT_LABEL[v] || v }))]} />
+              <Text style={{ color: t.sub, fontSize: 12, marginTop: 6 }}>{tr('Mức cao suy nghĩ kỹ hơn, chậm hơn và tốn hạn mức hơn.', 'Higher levels think longer, are slower and use more of your limits.')}</Text>
+              <SectionTitle text="Model" />
             </View>
           ) : null}
           {(caps?.models || []).map((m) => {
@@ -714,7 +864,7 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
               </Pressable>
             );
           })}
-          <Text style={{ color: t.sub, fontSize: 12, marginTop: 6, marginBottom: 8 }}>{tr('Model mới áp dụng từ tin nhắn kế tiếp.', 'The new model applies from the next message.')}</Text>
+          <Text style={{ color: t.sub, fontSize: 12, marginTop: 6, marginBottom: 8 }}>{tr('Thay đổi áp dụng từ tin nhắn kế tiếp.', 'Changes apply from the next message.')}</Text>
         </Sheet>
       ) : null}
       {sheet === 'changes' ? (
@@ -746,6 +896,18 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
         <Sheet title={tr('Cài đặt session', 'Session settings')} onClose={closeSheet}
           action={<Button small kind="plain" label={tr('Tải lại', 'Reload')} busy={capsLoading} onPress={() => loadCaps(true)} />}>
           {capsError ? <Text style={{ color: t.danger, marginBottom: 6 }}>{capsError}</Text> : null}
+
+          <SectionTitle text={tr('Cuộc trò chuyện', 'Conversation')} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Button small kind="plain" label={session.pinned ? tr('Bỏ ghim', 'Unpin') : tr('Ghim lên đầu', 'Pin to top')}
+              onPress={() => api.patch(session.id, { pinned: !session.pinned }).then((x) => setSession(x.session)).catch((e) => setError(e.message))} />
+            <Button small kind="plain" label={tr('Chia sẻ cả cuộc trò chuyện', 'Share the whole conversation')} disabled={!events.length}
+              onPress={() => { shareText(conversationMarkdown(events, session.title || 'Claude'), session.title || 'Claude').catch((e) => setError(e.message)); }} />
+          </View>
+
+          <SectionTitle text={tr('Giao diện', 'Appearance')} />
+          <Segmented<Look> label="" value={look} onChange={setLook}
+            options={[{ value: 'system', label: tr('Theo máy', 'System') }, { value: 'light', label: tr('Sáng', 'Light') }, { value: 'dark', label: tr('Tối', 'Dark') }]} />
 
           <SectionTitle text="Model" />
           <Pressable onPress={() => setSheet('model')} disabled={busy} accessibilityRole="button"
@@ -864,14 +1026,14 @@ export function Chat({ api, session: initial, server, onServerChange, onBack }: 
 }
 
 const s = StyleSheet.create({
-  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 50, elevation: 50 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: { maxHeight: '75%', borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, paddingBottom: 28 },
   suggest: { flexGrow: 0, flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 4 },
   suggestRow: { paddingHorizontal: 14, paddingVertical: 7 },
   row: { paddingHorizontal: 16, paddingVertical: 6 },
   user: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, marginHorizontal: 16, marginVertical: 6 },
   tool: { marginHorizontal: 16, marginVertical: 3, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 18, marginHorizontal: 18, marginTop: 2, flexWrap: 'wrap' },
+  jump: { position: 'absolute', bottom: 12, alignSelf: 'center', width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  versions: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth },
   code: { borderRadius: 8, padding: 10, marginVertical: 8 },
   popupBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 18 },
   popup: { width: '100%', maxWidth: 520, maxHeight: '100%', borderWidth: 1.5, borderRadius: 16, overflow: 'hidden' },

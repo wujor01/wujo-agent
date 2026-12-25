@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { listSessions, getSessionMessages, getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
+import { listSessions, getSessionMessages, getSessionInfo, forkSession } from '@anthropic-ai/claude-agent-sdk';
+import { parseFileNote } from './attachments.js';
 
 const MAX_RESULT_CHARS = 4000;
 
@@ -67,6 +68,19 @@ export const claudeHistory = {
     const messages = await getSessionMessages(sessionId, dir ? { dir } : undefined);
     return transcriptToEvents(messages);
   },
+
+  /**
+   * Tách một nhánh mới gồm mọi thứ TRƯỚC tin `uuid` của người dùng; session cũ giữ nguyên.
+   * Trả id của nhánh, null nếu đó là tin đầu tiên (không còn gì để giữ), undefined nếu không tìm thấy tin.
+   */
+  async forkBefore(sessionId, dir, uuid) {
+    const messages = await getSessionMessages(sessionId, dir ? { dir } : undefined);
+    const at = messages.findIndex((m) => m.uuid === uuid);
+    if (at < 0) return undefined;
+    if (at === 0) return null;
+    const out = await forkSession(sessionId, { ...(dir ? { dir } : {}), upToMessageId: messages[at - 1].uuid });
+    return out.sessionId;
+  },
 };
 
 // Chữ do hệ thống chèn vào lượt của người dùng, không phải lời họ gõ.
@@ -79,12 +93,20 @@ export function transcriptToEvents(messages) {
     const content = m.message?.content;
     if (m.type === 'user') {
       if (typeof content === 'string') {
-        if (content.trim() && !NOISE.test(content)) events.push({ type: 'user', text: content });
+        if (content.trim() && !NOISE.test(content)) events.push({ type: 'user', text: content, uuid: m.uuid });
         continue;
       }
+      // Ảnh và file gửi kèm đi cùng dòng chữ của tin đó; tin chỉ có ảnh thì là một dòng không chữ.
+      const attachments = [];
       for (const block of Array.isArray(content) ? content : []) {
-        if (block.type === 'text' && block.text.trim() && !NOISE.test(block.text)) {
-          events.push({ type: 'user', text: block.text });
+        if (block.type === 'image' && block.source?.type === 'base64') {
+          attachments.push({ kind: 'image', mediaType: block.source.media_type, data: block.source.data });
+        } else if (block.type === 'text') attachments.push(...parseFileNote(block.text));
+      }
+      const first = events.length;
+      for (const block of Array.isArray(content) ? content : []) {
+        if (block.type === 'text' && block.text.trim() && !NOISE.test(block.text) && !parseFileNote(block.text).length) {
+          events.push({ type: 'user', text: block.text, uuid: m.uuid });
         } else if (block.type === 'tool_result') {
           events.push({
             type: 'tool_result',
@@ -93,6 +115,11 @@ export function transcriptToEvents(messages) {
             text: clip(flatten(block.content)),
           });
         }
+      }
+      if (attachments.length) {
+        const row = events.slice(first).find((e) => e.type === 'user');
+        if (row) row.attachments = attachments;
+        else events.push({ type: 'user', text: '', uuid: m.uuid, attachments });
       }
     } else if (m.type === 'assistant') {
       for (const block of Array.isArray(content) ? content : []) {

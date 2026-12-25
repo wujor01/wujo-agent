@@ -99,8 +99,8 @@ function DirPicker({ api, start, initialSort, onPick, onCancel }: {
   );
 }
 
-export function Workspaces({ server, api, onBack, onOpen, onSetRoot, onSetSort }: {
-  server: Server; api: Api; onBack: () => void; onOpen: (w: Workspace) => void; onSetRoot: (root: string) => void;
+export function Workspaces({ server, api, onBack, onOpen, onRecent, onSetRoot, onSetSort }: {
+  server: Server; api: Api; onBack: () => void; onOpen: (w: Workspace) => void; onRecent: () => void; onSetRoot: (root: string) => void;
   onSetSort: (sort: SortKey) => void;
 }) {
   // Giá trị lạ (bản cũ lưu 'created') thì quay về mặc định.
@@ -156,6 +156,7 @@ export function Workspaces({ server, api, onBack, onOpen, onSetRoot, onSetSort }
           <View style={{ marginBottom: 12 }}>
             <Notice text={error} />
             <ServerVersionNotice v={version} />
+            <View style={{ marginBottom: 12 }}><Button kind="plain" label={tr('Chat gần đây và tìm kiếm', 'Recent chats and search')} onPress={onRecent} /></View>
             <Segmented label={tr('Sắp xếp', 'Sort')} value={sort} onChange={onSetSort}
               options={[{ value: 'activity', label: tr('Hoạt động', 'Activity') }, { value: 'modified', label: tr('Ngày sửa', 'Modified') }, { value: 'name', label: tr('Tên', 'Name') }]} />
             {parent ? (

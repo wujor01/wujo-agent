@@ -8,6 +8,7 @@ import { gitInfo, gitRun, gitDiff } from './git.js';
 import { t, withLang, langOf } from './lang.js';
 
 const MAX_BODY = 1024 * 1024; // 1 MB
+const MAX_MESSAGE_BODY = 40 * 1024 * 1024; // tin nhắn có file kèm (base64)
 const MAX_FAILS = 10; // số lần sai token mỗi phút, mỗi IP
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -39,12 +40,12 @@ export function createServer({ manager, token, resetToken, webDir, capabilities,
     throw new HttpError(401, t('Token không đúng.', 'Wrong token.'));
   }
 
-  async function readJson(req) {
+  async function readJson(req, max = MAX_BODY) {
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MAX_BODY) throw new HttpError(413, t('Nội dung gửi lên quá lớn (tối đa 1 MB).', 'The request is too large (1 MB at most).'));
+      if (size > max) throw new HttpError(413, t(`Nội dung gửi lên quá lớn (tối đa ${max / 1024 / 1024} MB).`, `The request is too large (${max / 1024 / 1024} MB at most).`));
       chunks.push(chunk);
     }
     if (!size) return {};
@@ -63,6 +64,19 @@ export function createServer({ manager, token, resetToken, webDir, capabilities,
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Length': data.length,
       'Cache-Control': 'no-store',
+      ...cors(),
+    });
+    res.end(data);
+  }
+
+  function sendAttachment(res, file) {
+    const data = fs.readFileSync(file.path);
+    res.writeHead(200, {
+      // Chỉ ảnh được trả đúng kiểu; thứ khác luôn là tải về, để file lạ không chạy như trang web của máy chủ này.
+      'Content-Type': file.kind === 'image' ? file.mediaType : 'application/octet-stream',
+      'Content-Length': data.length,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=86400',
       ...cors(),
     });
     res.end(data);
@@ -140,6 +154,11 @@ export function createServer({ manager, token, resetToken, webDir, capabilities,
       return send(res, 200, await manager.workspaceSessions(url.searchParams.get('path') || ''));
     }
 
+    // Chat gần đây ở mọi thư mục, kèm tìm kiếm theo tiêu đề và nội dung.
+    if (parts[0] === 'recent' && method === 'GET') {
+      return send(res, 200, await manager.recent(url.searchParams.get('q') || ''));
+    }
+
     if (parts[0] === 'sessions') {
       const id = parts[1];
       const sub = parts[2];
@@ -165,8 +184,16 @@ export function createServer({ manager, token, resetToken, webDir, capabilities,
         if (res.destroyed) return;
         return send(res, 200, out);
       } else if (sub === 'messages' && method === 'POST') {
-        const body = await readJson(req);
-        return send(res, 202, { session: manager.send(id, body.text) });
+        manager.get(id); // session không có thì báo ngay, khỏi nhận cả gói file
+        const body = await readJson(req, MAX_MESSAGE_BODY);
+        return send(res, 202, { session: manager.send(id, body.text, body.attachments) });
+      } else if (sub === 'rewind' && method === 'POST') {
+        // Sửa một tin đã gửi, hoặc (không kèm text) tạo lại câu trả lời cho nó.
+        return send(res, 202, { session: await manager.rewind(id, await readJson(req)) });
+      } else if (sub === 'version' && method === 'POST') {
+        return send(res, 200, { session: await manager.switchVersion(id, (await readJson(req)).index) });
+      } else if (sub === 'attachments' && parts[3] && method === 'GET') {
+        return sendAttachment(res, manager.attachment(id, decodeURIComponent(parts[3])));
       } else if (sub === 'permission' && method === 'POST') {
         return send(res, 200, { session: manager.permission(id, await readJson(req)) });
       } else if (sub === 'queue' && method === 'DELETE') {

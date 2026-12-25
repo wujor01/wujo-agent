@@ -1,6 +1,7 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { flatten, clip } from './history.js';
 import { t } from './lang.js';
+import { messageContent } from './attachments.js';
 
 /**
  * Chạy một lượt chat bằng Claude Agent SDK và đổi các message của SDK
@@ -11,22 +12,30 @@ import { t } from './lang.js';
  * tin được đưa thẳng vào lượt đang chạy; Claude đọc nó ở bước kế tiếp (sau khi tool đang chạy xong), hoặc ngay
  * sau câu trả lời nếu lượt vừa hết. `fn` trả false khi không còn nhận được nữa. Khi Claude thật sự đã nhận tin,
  * runner phát sự kiện `delivered` (count = số tin, theo thứ tự đã gửi).
+ *
+ * `attachments`: file gửi kèm (xem attachments.js); `uuid`: id của tin trong transcript, để sau này sửa được tin đó.
+ * Tin giữa lượt cũng có hai thứ này: `fn(text, { attachments, uuid })`.
  */
-export async function claudeRunner({ text, cwd, resume, mode, model, signal, onEvent, askPermission, onInject }) {
+export async function claudeRunner({
+  text, attachments, uuid, cwd, resume, mode, model, effort, attachmentsDir, signal, onEvent, askPermission, onInject,
+}) {
   const abortController = new AbortController();
   if (signal.aborted) abortController.abort();
   signal.addEventListener('abort', () => abortController.abort(), { once: true });
 
   // canUseTool cần input dạng stream; giữ stream mở tới khi lượt kết thúc. Cũng qua stream này mà tin gửi
   // giữa lượt tới được Claude.
-  const outgoing = [text];
+  const outgoing = [{ text, attachments, uuid }];
   let wake = null;
   let closed = false;
   const close = () => { closed = true; wake?.(); };
   async function* input() {
     while (true) {
       while (outgoing.length) {
-        yield { type: 'user', message: { role: 'user', content: outgoing.shift() }, parent_tool_use_id: null };
+        const m = outgoing.shift();
+        const msg = { type: 'user', message: { role: 'user', content: messageContent(m.text, m.attachments) }, parent_tool_use_id: null };
+        if (m.uuid) msg.uuid = m.uuid;
+        yield msg;
       }
       if (closed) return;
       await new Promise((resolve) => { wake = resolve; });
@@ -37,9 +46,9 @@ export async function claudeRunner({ text, cwd, resume, mode, model, signal, onE
   // biết lượt đã hết thật chưa, tin gửi sát lúc kết thúc có thể rơi mất.
   let stateSeen = false;
   const waiting = []; // tin đã đưa vào mà Claude chưa nhận; mỗi mục { boundary }
-  onInject?.((more) => {
+  onInject?.((more, extra = {}) => {
     if (closed || !stateSeen || signal.aborted || abortController.signal.aborted) return false;
-    outgoing.push(more);
+    outgoing.push({ text: more, attachments: extra.attachments, uuid: extra.uuid });
     waiting.push({ boundary: false });
     wake?.();
     return true;
@@ -89,6 +98,9 @@ export async function claudeRunner({ text, cwd, resume, mode, model, signal, onE
   };
   if (resume) options.resume = resume;
   if (model) options.model = model;
+  if (effort) options.effort = effort;
+  // File gửi kèm nằm ngoài thư mục dự án: cho Claude đọc đúng thư mục đó mà không phải xin quyền từng file.
+  if (attachmentsDir) options.additionalDirectories = [attachmentsDir];
   if (process.env.CS_CLAUDE_PATH) options.pathToClaudeCodeExecutable = process.env.CS_CLAUDE_PATH;
 
   let partial = '';
