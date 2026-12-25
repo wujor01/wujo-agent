@@ -153,6 +153,16 @@ test('thiết bị tiếng Anh nhận câu tiếng Anh; Expo báo thiết bị �
   assert.equal((await call('POST', '/push/unregister', { token: other })).body.devices, 0);
 });
 
+test('Expo từ chối vì thiếu khoá FCM → ghi lý do ra log, giữ thiết bị để lần sau gửi lại', async (ctx) => {
+  const reply = { data: [{ status: 'error', message: 'Unable to retrieve the FCM server key', details: { error: 'InvalidCredentials' } }] };
+  const p = new Push(fs.mkdtempSync(path.join(tmp, 'fcm-')), { fetchImpl: async () => ({ ok: true, status: 200, json: async () => reply }) });
+  p.register({ token: DEVICE, lang: 'vi', platform: 'android' });
+  const log = ctx.mock.method(console, 'error', () => {});
+  assert.equal(await p.send('done', { sessionId: 'x', cwd: work }), 0);
+  assert.match(log.mock.calls[0].arguments[0], /InvalidCredentials: Unable to retrieve/);
+  assert.equal(p.devices.length, 1);
+});
+
 test('mất mạng hoặc Expo lỗi không làm hỏng lượt chat', async () => {
   const broken = new Push(path.join(tmp, 'data'), { fetchImpl: async () => { throw new Error('mất mạng'); } });
   broken.register({ token: DEVICE, lang: 'vi' });

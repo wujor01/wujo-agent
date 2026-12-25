@@ -31,7 +31,7 @@
     "APPLE_APP_ID": "89UW5X8L7Y.dev.wujo.wujoagent",
     // Android App Link cho mã QR (/.well-known/assetlinks.json; 404 khi để trống): vân tay SHA-256 của khoá ký,
     // lấy bằng `npx eas-cli credentials -p android` (Keystore → SHA256 Fingerprint), dạng "AB:CD:…".
-    "ANDROID_CERT_SHA256": ""
+    "ANDROID_CERT_SHA256": "88:35:14:00:2A:03:7F:3D:5B:04:1A:43:3B:00:09:C8:73:D4:CD:94:C5:E7:E0:70:E2:BC:92:DB:F7:92:2D:0E"
   },
   // Bucket riêng chứa file APK (android/wujoagent.apk). `npm run deploy` tự tạo nếu chưa có.
   "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "wujoagent-downloads" }],
