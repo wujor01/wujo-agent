@@ -35,6 +35,14 @@ export class Store {
     fs.renameSync(tmp, this.file);
   }
 
+  attachmentsDir(id) {
+    return path.join(this.dir, 'attachments', id);
+  }
+
+  removeAttachments(id) {
+    fs.rmSync(this.attachmentsDir(id), { recursive: true, force: true });
+  }
+
   eventsFile(id) {
     return path.join(this.eventsDir, `${id}.jsonl`);
   }

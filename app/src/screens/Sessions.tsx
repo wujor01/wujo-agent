@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FlatList, RefreshControl, Text, View } from 'react-native';
-import { Api, GitInfo, Session, Workspace, WorkspaceSession, timeAgo } from '../api';
+import { Api, GitInfo, Session, Workspace, WorkspaceSession } from '../api';
 import { Pressable } from 'react-native';
-import { Badge, Button, Card, Empty, Header, Notice, mono, useTheme } from '../ui';
+import { Button, Card, Empty, Header, Notice, mono, useTheme } from '../ui';
+import { SessionMenu, SessionRow } from '../SessionList';
 import { DiffSheet } from '../Diff';
 import { confirm } from './Servers';
 import { tr } from '../i18n';
@@ -119,6 +120,7 @@ export function Sessions({ api, workspace, onBack, onOpen }: {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [menu, setMenu] = useState<WorkspaceSession | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -165,23 +167,10 @@ export function Sessions({ api, workspace, onBack, onOpen }: {
         ListHeaderComponent={<View><GitPanel api={api} path={workspace.path} /><Notice text={error} /></View>}
         ListEmptyComponent={!loading && !error ? <Empty text={tr('Workspace này chưa có session. Bấm Session mới để bắt đầu.', 'No sessions yet in this workspace. Tap New session to start.')} /> : undefined}
         renderItem={({ item: s }) => (
-          <Card onPress={() => openItem(s)}
-            onLongPress={s.id ? () => confirm(tr('Gỡ session khỏi app?', 'Remove session from the app?'), tr('Lịch sử của Claude trên máy chủ vẫn còn nguyên.', "Claude's history on the server is kept."), async () => {
-              try { await api.remove(s.id!); load(); } catch (e: any) { setError(e.message); }
-            }) : undefined}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text numberOfLines={2} style={{ color: t.text, fontSize: 15, fontWeight: '500', flex: 1 }}>
-                {s.title || tr('(chưa có tiêu đề)', '(untitled)')}
-              </Text>
-              {s.status === 'running' ? <Badge text={tr('đang chạy', 'running')} color={t.ok} /> : null}
-              {s.status === 'waiting' ? <Badge text={tr('chờ duyệt', 'needs approval')} color={t.warn} /> : null}
-            </View>
-            <Text style={{ color: t.sub, marginTop: 3, fontSize: 12 }}>
-              {timeAgo(s.updatedAt)}{s.gitBranch ? ` · ${s.gitBranch}` : ''}
-            </Text>
-          </Card>
+          <SessionRow item={s} onOpen={() => openItem(s)} onMenu={() => setMenu(s)} />
         )}
       />
+      {menu ? <SessionMenu api={api} item={{ ...menu, cwd: menu.cwd || workspace.path }} onClose={() => setMenu(null)} onDone={load} onError={setError} /> : null}
     </View>
   );
 }

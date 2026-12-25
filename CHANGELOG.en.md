@@ -2,6 +2,28 @@
 
 Every notable change to WujoAgent is recorded here. Vietnamese version: `CHANGELOG.md`. The two files must stay in step; agent.wujo.dev/en/changelog is built from them.
 
+## [1.1.0] - 2026-12-25
+
+### Added
+
+- Attach photos and files: the **+** button next to the input takes a photo, picks photos or picks files (up to 10 files, 25 MB in total per message). Files are stored on your computer for Claude to read.
+- **Edit** a sent message and **Regenerate** an answer. The conversation restarts from that message; the old version stays available with Previous / Next. Files Claude changed on the computer are not restored.
+- Answers show full formatting: tables, lists, quotes, links, and highlighted code blocks with a copy button.
+- **Preview** HTML pages, SVG images and Markdown documents that Claude writes, inside the app.
+- **Copy**, **Read aloud** and **Share** any answer; share the whole conversation from the settings.
+- **Voice conversation**: tap **Talk** while the input is empty. The app listens, sends what you said to Claude, reads the answer aloud and listens again; tap the circle to interrupt. Vietnamese and English, using the phone's own speech recognition and voices. Not available in Expo Go, and on the web only over HTTPS or localhost.
+- **Recent chats**: every conversation in every folder, searchable by name and content, with or without accents. Content search covers only sessions opened through the app.
+- Rename and pin conversations: the ⋯ button or a long press.
+- Choose Claude's thinking effort in the model picker.
+- Light, dark or system appearance.
+- Suggestions in a new session, and a button to jump to the latest message.
+
+### Changed
+
+- New chats created in the app start in **Auto** mode: Claude approves safe actions itself and asks only when unsure. Change it on the Mode line above the input. Existing sessions keep their mode.
+- This version of the app needs server 1.1.0. On the computer run `wa update`, then run `wa serve` again.
+- Long-pressing a session now opens its actions (including Remove from the app) instead of asking to remove it at once.
+
 ## [1.0.11] - 2026-11-21
 
 ### Added

@@ -16,7 +16,7 @@
         },
         "NSLocalNetworkUsageDescription": "WujoAgent connects to your computer on your local network or Tailscale to control Claude Code.",
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "WujoAgent uses the camera to scan the QR code that adds a computer."
+        "NSCameraUsageDescription": "WujoAgent uses the camera to scan the QR code that adds a computer and to take photos you attach to a message."
       },
       "associatedDomains": [
         "applinks:agent.wujo.dev"
@@ -32,9 +32,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.CAMERA"
-      ],
-      "blockedPermissions": [
+        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"
       ],
       "intentFilters": [
@@ -70,7 +68,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "WujoAgent uses the camera to scan the QR code that adds a computer.",
+          "cameraPermission": "WujoAgent uses the camera to scan the QR code that adds a computer and to take photos you attach to a message.",
           "recordAudioAndroid": false
         }
       ],
@@ -81,6 +79,21 @@
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#1B1A18"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "WujoAgent lets you attach photos to a message for Claude.",
+          "cameraPermission": "WujoAgent uses the camera to scan the QR code that adds a computer and to take photos you attach to a message.",
+          "microphonePermission": "WujoAgent uses the microphone only while you talk to Claude in voice mode."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "WujoAgent uses the microphone only while you talk to Claude in voice mode.",
+          "speechRecognitionPermission": "WujoAgent turns what you say in voice mode into text to send to Claude."
         }
       ],
       "expo-localization",

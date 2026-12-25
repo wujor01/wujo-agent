@@ -4,15 +4,22 @@ import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Api, Server, ServerLink, Session, Workspace, parseServerLink } from './src/api';
-import { loadServers, saveServers, useTheme } from './src/ui';
+import { LookProvider, loadServers, saveServers, useIsDark, useTheme } from './src/ui';
 import { Servers } from './src/screens/Servers';
 import { Workspaces } from './src/screens/Workspaces';
 import { Sessions } from './src/screens/Sessions';
+import { Recent } from './src/screens/Recent';
 import { Chat } from './src/screens/Chat';
 import { PushData, onNotificationOpen, refreshPush } from './src/push';
 
 export default function App() {
+  return <LookProvider><Main /></LookProvider>;
+}
+
+function Main() {
   const t = useTheme();
+  const isDark = useIsDark();
+  const [recent, setRecent] = useState(false); // đang mở màn Chat gần đây
   const [servers, setServers] = useState<Server[] | null>(null);
   const [serverId, setServerId] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -32,7 +39,7 @@ export default function App() {
     if (!link) return;
     // Xoá token khỏi thanh địa chỉ và lịch sử của trình duyệt ngay khi đã đọc xong.
     if (Platform.OS === 'web') { try { (globalThis as any).history.replaceState(null, '', '/'); } catch { /* bỏ qua */ } }
-    setSession(null); setWorkspace(null); setServerId(null);
+    setSession(null); setWorkspace(null); setRecent(false); setServerId(null);
     setIncoming(link);
   }, [url]);
 
@@ -53,8 +60,8 @@ export default function App() {
     const target = servers.find((s) => s.id === fromPush.tag);
     if (!target || !fromPush.sessionId) return;
     new Api(target).session(fromPush.sessionId).then(({ session: found }) => {
-      setServerId(target.id); setWorkspace(null); setSession(found);
-    }).catch(() => { setSession(null); setWorkspace(null); setServerId(target.id); });
+      setServerId(target.id); setWorkspace(null); setRecent(false); setSession(found);
+    }).catch(() => { setSession(null); setWorkspace(null); setRecent(false); setServerId(target.id); });
   }, [fromPush, servers]);
 
   // Mở một máy chủ đã bật thông báo: đăng ký lại mã thiết bị phòng khi nó đã đổi.
@@ -73,6 +80,7 @@ export default function App() {
 
   function back(): boolean {
     if (session) { setSession(null); return true; }
+    if (recent) { setRecent(false); return true; }
     if (workspace) { setWorkspace(null); return true; }
     if (serverId) { setServerId(null); return true; }
     return false;
@@ -97,6 +105,8 @@ export default function App() {
       <Chat key={session.id} api={api} session={session} server={server} onBack={() => setSession(null)}
         onServerChange={(next) => update(servers.map((s) => (s.id === next.id ? next : s)))} />
     );
+  } else if (recent) {
+    screen = <Recent api={api} onBack={() => setRecent(false)} onOpen={setSession} />;
   } else if (workspace) {
     screen = <Sessions key={workspace.path} api={api} workspace={workspace} onBack={() => setWorkspace(null)} onOpen={setSession} />;
   } else {
@@ -107,6 +117,7 @@ export default function App() {
         api={api}
         onBack={() => setServerId(null)}
         onOpen={setWorkspace}
+        onRecent={() => setRecent(true)}
         onSetRoot={(root) => update(servers.map((s) => (s.id === server.id ? { ...s, root } : s)))}
         onSetSort={(sort) => update(servers.map((s) => (s.id === server.id ? { ...s, sort } : s)))}
       />
@@ -117,7 +128,7 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
         <View style={{ flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' }}>{screen}</View>
-        <StatusBar style="auto" />
+        <StatusBar style={isDark ? 'light' : 'dark'} />
       </SafeAreaView>
     </SafeAreaProvider>
   );
