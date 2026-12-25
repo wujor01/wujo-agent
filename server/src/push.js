@@ -96,7 +96,11 @@ export class Push {
       // Thiết bị đã gỡ app hoặc tắt thông báo: bỏ khỏi danh sách để lần sau không gửi nữa.
       const dead = new Set();
       tickets.forEach((ticket, i) => {
-        if (ticket?.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') dead.add(messages[i].to);
+        if (ticket?.status !== 'error') return;
+        if (ticket.details?.error === 'DeviceNotRegistered') { dead.add(messages[i].to); return; }
+        // Ví dụ InvalidCredentials: dự án Expo chưa có khoá FCM V1. Không ghi ra thì lỗi này không thấy được ở đâu.
+        const why = [ticket.details?.error, ticket.message].filter(Boolean).join(': ');
+        console.error(t(`Expo từ chối thông báo đẩy: ${why}`, `Expo rejected the push notification: ${why}`));
       });
       if (dead.size) {
         this.devices = this.devices.filter((d) => !dead.has(d.token));
