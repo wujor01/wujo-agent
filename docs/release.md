@@ -202,8 +202,27 @@ Từ bản 1.1.0 app có màn hình Nói chuyện, dùng nhận giọng nói c�
 ### Thông báo đẩy
 
 - iOS: lần build tương tác đầu tiên sau khi thêm thông báo, EAS hỏi có tạo khoá đẩy của Apple (APNs key) không; chọn có.
-- Android: cần một dự án Firebase cho `dev.wujo.wujoagent`, tải `google-services.json` về `app/`, khai báo `android.googleServicesFile` trong `app/app.json`, và tải khoá FCM V1 lên EAS (`npx eas-cli credentials -p android`). Chưa làm.
+- Android: phần code đã xong (`app/app.config.js` tự gắn `google-services.json` khi build). **Còn các bước Firebase dưới đây, chỉ chủ dự án làm được.** Bản APK build trước khi làm xong bước 1–3 không bật được thông báo; phải build và cài bản mới.
 - Thông báo không chạy trong Expo Go.
+
+#### Firebase cho Android (làm một lần)
+
+Hai file tải về ở đây **không được commit** (repo công khai; `app/.gitignore` đã chặn tên mặc định của chúng). File khoá ở bước 4 là bí mật: ai có nó gửi được thông báo tới mọi máy cài app.
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → tạo dự án (không cần Google Analytics).
+2. Trong dự án, thêm app **Android** với package name đúng là `dev.wujo.wujoagent`, rồi tải `google-services.json` về thư mục `app/`. Bỏ qua các bước sửa Gradle mà Firebase hướng dẫn, Expo tự làm.
+3. Đưa file đó lên EAS (cả hai profile `beta` và `production` đều đọc môi trường `production`):
+
+   ```bash
+   cd app
+   npx eas-cli@latest env:set production --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret
+   ```
+
+4. Firebase → Project settings → **Service accounts** → **Generate new private key** → tải file JSON về.
+5. Tải khoá đó lên Expo: chạy `npx eas-cli@latest credentials -p android`, chọn profile, rồi **Google Service Account** → **Manage your Google Service Account Key for Push Notifications (FCM V1)** → **Set up…** → **Upload a new service account key**. Hoặc trên expo.dev: dự án → Credentials → Android → `dev.wujo.wujoagent` → **FCM V1 service account key**. Xong thì xoá file khỏi máy.
+6. Build lại APK (mục 2), cài lên điện thoại, mở cài đặt của một session và bật thông báo.
+
+Kiểm tra: khi bật mà app báo "chưa được cấu hình Firebase" thì bản build thiếu bước 3. Bật được nhưng không có thông báo thì xem log của `wa serve`: dòng `Expo từ chối thông báo đẩy: InvalidCredentials` nghĩa là thiếu hoặc sai khoá ở bước 5.
 
 ### Ảnh chụp màn hình
 
