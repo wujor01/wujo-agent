@@ -19,6 +19,7 @@ Every notable change to WujoAgent is recorded here. Vietnamese version: `CHANGEL
 
 ### Changed
 
+- New chats created in the app start in **Auto** mode: Claude approves safe actions itself and asks only when unsure. Change it on the Mode line above the input. Existing sessions keep their mode.
 - This version of the app needs server 1.1.0. On the computer run `wa update`, then run `wa serve` again.
 - Long-pressing a session now opens its actions (including Remove from the app) instead of asking to remove it at once.
 

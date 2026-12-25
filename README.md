@@ -129,7 +129,7 @@ In the app: **Add server** (scan the QR code, or enter IP, port and token) → *
 - In the chat screen, the **± N files** button at the top lists the files that session has edited; tap one to see its changes.
 - The **⚙** button at the top right opens the session settings: model, permission mode, usage (context, 5-hour and 7-day limits), MCP servers.
 - Type `/` in the input box for the workspace's command suggestions (including skills and the project's own commands). `/mcp`, `/usage` and `/status` open the settings panel; `/model` opens the model picker.
-- The permission mode and model can also be changed on the line above the input box.
+- The permission mode and model can also be changed on the line above the input box. New chats created in the app start in Auto mode.
 - Send a message while Claude is working: it goes straight into the running turn and Claude reads it at its next step, without waiting for the turn to end.
 - Tap **+** to attach photos or files (up to 10, 25 MB in total). They are stored in the data folder on your computer for Claude to read.
 - Under each message: **Edit** and resend, **Copy**, **Read aloud**, **Share**, **Regenerate**. Editing restarts the conversation from that message and keeps the old version (Previous / Next at the top); files Claude already changed are not restored.

@@ -234,7 +234,11 @@ export class Api {
     return this.req<{ path: string; sessions: WorkspaceSession[] }>('GET', `/workspace-sessions?path=${encodeURIComponent(path)}`, undefined, 30000);
   }
   open(cwd: string, claudeSessionId?: string | null) {
-    return this.req<{ session: Session }>('POST', '/sessions', { cwd, claudeSessionId: claudeSessionId || undefined }, 30000);
+    return this.req<{ session: Session }>('POST', '/sessions', {
+      cwd, claudeSessionId: claudeSessionId || undefined,
+      // Chat mới bắt đầu ở chế độ Tự động; session có sẵn trên máy thì giữ mặc định của máy chủ (hỏi trước khi sửa).
+      mode: claudeSessionId ? undefined : 'auto',
+    }, 30000);
   }
   patch(id: string, body: { title?: string; mode?: Mode; model?: string | null; effort?: Effort | null; pinned?: boolean }) {
     return this.req<{ session: Session }>('PATCH', `/sessions/${id}`, body);

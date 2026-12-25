@@ -19,6 +19,7 @@ Mọi thay đổi đáng kể của WujoAgent được ghi ở đây. Bản ti�
 
 ### Thay đổi
 
+- Chat mới tạo trong app mặc định ở chế độ **Tự động**: Claude tự duyệt các thao tác an toàn và chỉ hỏi khi không chắc. Đổi lại bằng dòng Chế độ phía trên ô nhập. Session có sẵn vẫn giữ chế độ cũ.
 - App bản này cần server 1.1.0. Trên máy tính chạy `wa update`, rồi chạy lại `wa serve`.
 - Nhấn giữ một session giờ mở bảng thao tác (có nút Gỡ khỏi app) thay vì hỏi gỡ ngay.
 

@@ -129,7 +129,7 @@ Trong app: **Thêm máy chủ** (quét QR, hoặc nhập IP, cổng, token) → 
 - Trong màn chat, nút **± N file** ở góc trên liệt kê các file session đó đã sửa; bấm vào để xem thay đổi.
 - Nút **⚙** ở góc trên phải mở cài đặt session: model, chế độ quyền, mức sử dụng (ngữ cảnh, giới hạn 5 giờ và 7 ngày), MCP server.
 - Gõ `/` trong ô nhập để xem gợi ý lệnh của workspace (kể cả skill và lệnh riêng của dự án). `/mcp`, `/usage`, `/status` mở bảng cài đặt, `/model` mở bảng chọn model.
-- Chế độ quyền và model cũng đổi được ở dòng phía trên ô nhập.
+- Chế độ quyền và model cũng đổi được ở dòng phía trên ô nhập. Chat mới tạo trong app mặc định ở chế độ Tự động.
 - Gửi tin trong lúc Claude đang làm việc: tin vào thẳng lượt đang chạy và Claude đọc nó ở bước kế tiếp, không phải chờ hết lượt.
 - Bấm **+** để gửi kèm ảnh hoặc file (tối đa 10 file, tổng 25 MB). File được lưu trong thư mục dữ liệu trên máy tính để Claude đọc.
 - Dưới mỗi tin có: **Sửa** rồi gửi lại, **Sao chép**, **Đọc to**, **Chia sẻ**, **Tạo lại**. Sửa tin thì cuộc trò chuyện chạy lại từ tin đó và bản cũ vẫn giữ (nút Trước / Sau ở trên); file Claude đã sửa không được hoàn lại.
