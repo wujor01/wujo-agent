@@ -18,6 +18,10 @@ expo-env.d.ts
 *.key
 *.mobileprovision
 
+# Firebase (repo công khai: đưa lên EAS, không commit)
+google-services.json
+*firebase-adminsdk*.json
+
 # Metro
 .metro-health-check*
 

@@ -5,6 +5,7 @@
   },
   "build": {
     "beta": {
+      "environment": "production",
       "distribution": "internal",
       "android": {
         "buildType": "apk"
@@ -12,6 +13,7 @@
       "autoIncrement": true
     },
     "production": {
+      "environment": "production",
       "autoIncrement": true
     }
   },

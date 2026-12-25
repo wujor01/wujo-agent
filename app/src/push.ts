@@ -48,6 +48,13 @@ async function deviceToken(): Promise<string> {
   try {
     return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   } catch (e: any) {
+    // Bản Android build thiếu google-services.json (app.config.js): cài lại hay cấp quyền cũng không giúp được.
+    if (Platform.OS === 'android' && /googleServicesFile|FirebaseApp/.test(String(e?.message))) {
+      throw new Error(tr(
+        'Bản app Android này chưa được cấu hình Firebase nên không nhận được thông báo đẩy. Hãy cập nhật lên bản mới hơn.',
+        'This Android build was made without Firebase, so it cannot receive push notifications. Please update to a newer version.',
+      ));
+    }
     throw new Error(tr(
       `Không lấy được mã thông báo của thiết bị. Thông báo đẩy cần bản app cài từ TestFlight hoặc file APK, không chạy trong Expo Go. (${e?.message || e})`,
       `Could not get this device's notification token. Push needs the app from TestFlight or the APK, not Expo Go. (${e?.message || e})`,
